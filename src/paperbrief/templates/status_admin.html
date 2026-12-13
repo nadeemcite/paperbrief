@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Admin status · Paperbrief{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Admin status</h1></div>
+<div class="stats">
+  <div class="card stat"><b><span class="status-dot {% if a.health.status != 'ok' %}bad{% endif %}"></span>{{ a.health.status }}</b><span class="muted">database: {{ a.health.db }} ({{ a.health.db_connection }})</span></div>
+  <div class="card stat"><b>{{ uptime }}</b><span class="muted">uptime · v{{ a.version }}</span></div>
+  <div class="card stat"><b>{{ a.users }}</b><span class="muted">users</span></div>
+  <div class="card stat"><b>{{ a.papers }}</b><span class="muted">papers</span></div>
+  <div class="card stat"><b>{{ a.queue_length }}</b><span class="muted">jobs queued or running</span></div>
+</div>
+
+<div class="card mb1">
+  <h2>Where we are</h2>
+  {% set f = a.status_file %}
+  {% if f %}
+  <p><b>{{ f.current_phase }}</b>{% if f.commit %} · commit <code>{{ f.commit }}</code>{% endif %}<span class="muted small"> · updated {{ f.updated_at }}</span></p>
+  {% if f.tests %}<p>Tests: {{ f.tests.passed }} passed, {{ f.tests.failed }} failed. Ruff: {{ 'clean' if f.ruff_clean else 'not clean' }}.</p>{% endif %}
+  <ul>
+    {% for ph in f.checklist %}<li>{{ '✅' if ph.done else '⬜' }} {{ ph.phase }}<span class="muted small"> · {{ ph['items']|join(', ') }}</span></li>{% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">No status file yet. Run <code>scripts/update_status.sh</code>.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Configuration</h2>
+  <table>
+    <tbody>
+      <tr><th scope="row">Model API key set</th><td>{{ 'yes' if a.api_key_set else 'no' }}</td></tr>
+      <tr><th scope="row">Google sign-in configured</th><td>{{ 'yes' if a.google_configured else 'no' }}</td></tr>
+      <tr><th scope="row">Daily limit</th><td>{{ a.daily_limit }} papers per user</td></tr>
+      {% for task, model in a.models.items() %}<tr><th scope="row">Model: {{ task }}</th><td class="mono">{{ model }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

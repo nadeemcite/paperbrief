@@ -1,0 +1,24 @@
+# systemd user service for Paperbrief.
+# Install: scripts/install_service.sh   (copies this file, enables it, starts it)
+[Unit]
+Description=Paperbrief web app (127.0.0.1:8400)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/paperbrief
+# Secrets live in .env (chmod 600, never in git); the app reads it itself.
+ExecStart=%h/projects/paperbrief/.venv/bin/paperbrief serve --host 127.0.0.1 --port 8400
+Restart=always
+RestartSec=3
+# Hardening that works for a user service.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=%h/projects/paperbrief/var
+ProtectKernelTunables=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Paperbrief: understand any research paper{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <span class="chip chip-warm">✨ Research papers, explained like a story</span>
+    <h1>Read less. <br>Understand more.</h1>
+    <p class="lead">Add a paper and get an explainer story you can click through, flash cards that stick, and a quiz bank to test yourself. Every claim points back to the page it came from.</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary btn-lg" href="/login">Sign in with Google</a>
+      <a class="btn btn-lg" href="/styleguide">See the design</a>
+    </div>
+    <p class="muted small mt1">Your papers are private to you. <a href="/privacy">How we handle them</a>.</p>
+  </div>
+  <div class="stack" aria-hidden="true">
+    <div class="slide slide-1"></div>
+    <div class="slide slide-2"></div>
+    <div class="slide slide-3">
+      <small>Slide 3 · The idea</small>
+      <h3>A placebo can work even when you know it is one</h3>
+      <p class="muted">Patients were told the pills were inert. They still felt better.</p>
+      <div class="quote">“…open-label placebo produced significantly higher improvement…”<br><span class="small">page 5</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="features">
+  <div class="card feature" data-reveal><div class="emoji">🎞️</div><h3>Story slides</h3><p class="muted">The problem, how people did it before, the new idea, and how it works, one calm slide at a time.</p></div>
+  <div class="card feature" data-reveal><div class="emoji">🗂️</div><h3>Flash cards</h3><p class="muted">Key terms and ideas, written in plain words, with the source quote on the back.</p></div>
+  <div class="card feature" data-reveal><div class="emoji">🧠</div><h3>A 100-question quiz</h3><p class="muted">From “what did they find?” to “why is this design a problem?”, with explanations.</p></div>
+</section>
+{% endblock %}

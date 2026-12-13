@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Paperbrief{% endblock %}</title>
+  <meta name="description" content="Turn a research paper into a story-style lesson with flash cards and a quiz.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234338ca'/%3E%3Cpath d='M10 8h9l4 4v12H10z' fill='%23fff'/%3E%3C/svg%3E">
+  <script src="/static/js/theme.js"></script>
+  <link rel="stylesheet" href="/static/css/app.css?v={{ version }}">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="header">
+    <div class="wrap">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">📄</span>Paperbrief</a>
+      {% if user %}
+      <nav class="nav" aria-label="Main">
+        <a href="/library" {% if request.url.path.startswith('/library') or request.url.path.startswith('/papers') %}aria-current="page"{% endif %}>Library</a>
+        <a href="/add" {% if request.url.path == '/add' %}aria-current="page"{% endif %}>Add a paper</a>
+        <a href="/me/status" {% if request.url.path == '/me/status' %}aria-current="page"{% endif %}>My status</a>
+        {% if is_admin %}<a href="/admin/status" {% if request.url.path == '/admin/status' %}aria-current="page"{% endif %}>Admin</a>{% endif %}
+      </nav>
+      {% endif %}
+      <span class="spacer"></span>
+      <div class="tools">
+        <button class="icon-btn" type="button" data-toggle-motion aria-pressed="false" aria-label="Reduce motion" title="Reduce motion">🐢</button>
+        <button class="icon-btn" type="button" data-toggle-theme aria-pressed="false" aria-label="Dark mode" title="Dark mode">🌙</button>
+        {% if user %}
+        <a class="btn btn-sm" href="/account">Account</a>
+        <form class="inline-form" method="post" action="/logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn btn-sm btn-ghost" type="submit">Sign out</button>
+        </form>
+        {% else %}
+        <a class="btn btn-primary btn-sm" href="/login">Sign in</a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="wrap">
+      {% if messages %}
+      <div class="flash-wrap" role="status">
+        {% for m in messages %}
+        <div class="flash flash-{{ m.k }}"><span>{{ m.m }}</span><button type="button" data-dismiss aria-label="Dismiss">×</button></div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <span>© Paperbrief</span>
+      <a href="/terms">Terms</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/styleguide">Design</a>
+      <span class="muted">Your papers stay private to you.</span>
+    </div>
+  </footer>
+  <script src="/static/js/app.js?v={{ version }}" defer></script>
+</body>
+</html>

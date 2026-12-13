@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Library · Paperbrief{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{% if current %}{{ current.name }}{% elif view == 'unsorted' %}Unsorted{% else %}Your library{% endif %}</h1>
+    <p class="muted sub">{{ items|length }} paper{{ '' if items|length == 1 else 's' }}</p>
+  </div>
+  <a class="btn btn-primary" href="/add">＋ Add a paper</a>
+</div>
+
+<nav class="pills" aria-label="Collections">
+  <a class="pill" href="/library" {% if view == 'all' %}aria-current="page"{% endif %}>All</a>
+  <a class="pill" href="/library?c=unsorted" {% if view == 'unsorted' %}aria-current="page"{% endif %}>Unsorted · {{ unsorted }}</a>
+  {% for col in collections %}
+  <a class="pill" href="/library?c={{ col.id }}" {% if current and current.id == col.id %}aria-current="page"{% endif %}>{{ col.name }} · {{ col.count }}</a>
+  {% endfor %}
+  <form class="inline-form" method="post" action="/collections">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="sr" for="new-col">New collection name</label>
+    <input id="new-col" name="name" type="text" maxlength="60" placeholder="New collection" required>
+    <button class="btn btn-sm" type="submit">Create</button>
+  </form>
+</nav>
+
+{% if current %}
+<div class="card mb1">
+  <form class="inline-form" method="post" action="/collections/{{ current.id }}/rename">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="sr" for="rename">Rename</label>
+    <input id="rename" name="name" type="text" maxlength="60" value="{{ current.name }}" required>
+    <button class="btn btn-sm" type="submit">Rename</button>
+  </form>
+  <form class="inline-form" method="post" action="/collections/{{ current.id }}/delete" data-confirm="Delete this collection? Its papers stay in your library as Unsorted.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn btn-sm btn-ghost" type="submit">Delete collection</button>
+  </form>
+</div>
+{% endif %}
+
+{% if items %}
+<div class="grid">
+  {% for item, paper in items %}
+  <a class="card paper-card" href="/papers/{{ paper.id }}">
+    <div class="chip-row">
+      {% if paper.is_sample %}<span class="chip chip-warm">Sample</span>{% endif %}
+      {% if paper.license %}<span class="chip chip-open">{{ paper.license }}</span>{% endif %}
+      {% if paper.extract_status != 'extracted' %}<span class="chip">Lesson coming soon</span>{% endif %}
+    </div>
+    <h3>{{ paper.title }}</h3>
+    {% if paper.summary_line %}<p class="muted m0">{{ paper.summary_line }}</p>{% endif %}
+    <div class="meta">{{ (paper.authors or [])[:2]|join(', ') }}{% if paper.authors and paper.authors|length > 2 %} et al.{% endif %}{% if paper.year %} · {{ paper.year }}{% endif %}</div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty">
+  <h2>Nothing here yet</h2>
+  <p>Add a paper, or bring the three open-access samples back.</p>
+  <form class="inline-form" method="post" action="/library/samples">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn btn-primary" type="submit">Add the sample papers</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

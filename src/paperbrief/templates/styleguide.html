@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Design · Paperbrief{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Design direction</h1><p class="muted">Calm, warm and made for studying. This page shows the building blocks.</p></div></div>
+
+<section class="card mb1" data-reveal>
+  <h2>Colour</h2>
+  <p class="muted">Warm paper background, deep indigo for actions, amber for highlights. Both themes keep text contrast at WCAG AA or better.</p>
+  <div class="swatches">
+    <div class="swatch"><i class="sw-bg"></i><span>Paper<br><code>#FBF7EF</code></span></div>
+    <div class="swatch"><i class="sw-ink"></i><span>Ink<br><code>#1E2233</code></span></div>
+    <div class="swatch"><i class="sw-primary"></i><span>Primary<br><code>#4338CA</code></span></div>
+    <div class="swatch"><i class="sw-accent"></i><span>Accent<br><code>#F59E0B</code></span></div>
+    <div class="swatch"><i class="sw-success"></i><span>Success<br><code>#0F766E</code></span></div>
+    <div class="swatch"><i class="sw-error"></i><span>Error<br><code>#B42318</code></span></div>
+  </div>
+</section>
+
+<section class="card mb1" data-reveal>
+  <h2>Type</h2>
+  <p>Headings use <b>Fraunces</b>, a friendly serif. Body text uses <b>Inter</b>. Numbers and code use <span class="mono">JetBrains Mono</span>. All three are self-hosted.</p>
+  <h1>Heading one</h1><h2>Heading two</h2><h3>Heading three</h3>
+  <p>Body text is set at 17 px with generous line height, so long explanations stay easy on the eyes.</p>
+</section>
+
+<section class="card mb1" data-reveal>
+  <h2>Controls</h2>
+  <div class="demo-row">
+    <button class="btn btn-primary" type="button">Primary</button>
+    <button class="btn" type="button">Secondary</button>
+    <button class="btn btn-ghost" type="button">Ghost</button>
+    <button class="btn btn-danger" type="button">Danger</button>
+    <button class="btn" type="button" disabled>Disabled</button>
+  </div>
+  <div class="demo-row">
+    <span class="chip">Neutral</span><span class="chip chip-open">CC BY 4.0</span><span class="chip chip-warm">Sample</span>
+  </div>
+</section>
+
+<section class="card mb1" data-reveal>
+  <h2>Motion</h2>
+  <p>Short, soft and purposeful: 120 ms for taps, 220 ms for hover and state changes, 420 ms for entrances. Only <code>transform</code> and <code>opacity</code> move, so it stays smooth on phones.</p>
+  <div class="demo-row"><div class="bounce" aria-hidden="true"></div><span class="muted">Everything stops when you press the 🐢 button in the header, or if your device asks for reduced motion.</span></div>
+</section>
+
+<section class="card" data-reveal>
+  <h2>A lesson slide</h2>
+  <div class="slide-demo card">
+    <span class="chip chip-warm">The problem</span>
+    <h3>Why would a pill that you know is fake help?</h3>
+    <p class="muted">Every slide has one idea, a plain-language explanation and, where it matters, the quote it came from.</p>
+    <div class="quote">“…open-label placebo…” <span class="small">page 5</span></div>
+  </div>
+</section>
+{% endblock %}

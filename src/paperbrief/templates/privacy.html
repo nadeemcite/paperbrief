@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Privacy · Paperbrief{% endblock %}
+{% block content %}
+<div class="prose">
+<h1>Privacy notice</h1>
+<p class="muted">Last updated 13 December 2026.</p>
+
+<h2>What we collect</h2>
+<ul>
+  <li><b>Sign-in details from Google:</b> your name and email address, used only to run your account.</li>
+  <li><b>Your library:</b> the papers you add, your collections and notes.</li>
+  <li><b>Extracted paper content,</b> kept privately for you: full text with page and section structure, passages used for search, figure and table captions, details such as title and authors, and the concepts, definitions and links to source quotes that we build from it.</li>
+  <li><b>A confirmation record</b> each time you add a paper (what you confirmed, when, and which version of the wording).</li>
+  <li><b>A daily counter</b> of how many papers you have added today.</li>
+</ul>
+
+<h2>What we do not keep</h2>
+<p>The original PDF file is deleted right after the text has been read. We do not keep a copy.</p>
+
+<h2>Who can see your content</h2>
+<p>Only you. We do not publish papers or lessons, we have no public share links, and your uploads are not searchable by others. The app's administrator can see service-level numbers such as how many users and papers there are, but the app does not offer a way to browse your papers.</p>
+
+<h2>Where it is stored and who processes it</h2>
+<p>Data is stored in a managed PostgreSQL database, reached over an encrypted connection. To make lessons, passages from your papers are sent to an AI model provider through its API. We do not send your name or email with them.</p>
+
+<h2>Cookies</h2>
+<p>One cookie keeps you signed in. It is signed, HttpOnly and not used for tracking. Your theme and reduced-motion choices are kept in your browser's local storage. There are no analytics or advertising cookies, and pages load no third-party scripts or fonts.</p>
+
+<h2>Deleting your data</h2>
+<p>You can delete a paper, or your whole account with everything saved from your papers, from the <a href="/account">account page</a>. For a copyright or takedown request, contact
+{% if contact_email %}<a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% else %}<b>[takedown contact address to be added]</b>{% endif %}.</p>
+</div>
+{% endblock %}

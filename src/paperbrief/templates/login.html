@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Paperbrief{% endblock %}
+{% block content %}
+<div class="card prose auth-card">
+  <h1 class="h-sm">Welcome back</h1>
+  <p class="muted">Sign in with your Google account. We only use your name and email to set up your private library.</p>
+  <p><a class="btn btn-primary btn-lg" href="/auth/google/login">Continue with Google</a></p>
+  <p class="muted small">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy notice</a>.</p>
+  {% if dev_login %}
+  <hr>
+  <form method="post" action="/dev-login">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field"><label for="dev-email">Dev login (local only)</label><input id="dev-email" name="email" type="email" required></div>
+    <button class="btn" type="submit">Dev sign in</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

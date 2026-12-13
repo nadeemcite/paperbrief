@@ -1,0 +1,380 @@
+"""All HTML routes."""
+
+from __future__ import annotations
+
+import secrets
+
+from authlib.integrations.base_client.errors import OAuthError
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from paperbrief import library
+from paperbrief.auth import LoginRefused, login_google_user, safe_next
+from paperbrief.config import Settings
+from paperbrief.consent import BASES, STATEMENT, STATEMENT_VERSION, ConsentError
+from paperbrief.models import Paper, User
+from paperbrief.samples import seed_user_samples
+from paperbrief.sources import SourceError, request_link
+from paperbrief.status import admin_status, format_uptime, health, user_status
+from paperbrief.web.deps import (
+    flash,
+    get_db,
+    optional_user,
+    redirect,
+    render,
+    require_admin,
+    require_user,
+)
+from paperbrief.web.security import verify_csrf
+
+router = APIRouter()
+csrf = [Depends(verify_csrf)]
+
+
+# ----------------------------------------------------------------------------- public
+
+
+@router.get("/")
+def landing(request: Request):
+    if optional_user(request):
+        return redirect("/library", 302)
+    return render(request, "landing.html")
+
+
+@router.get("/healthz")
+def healthz(request: Request):
+    h = health(request.app.state.engine, request.app.state.settings)
+    return JSONResponse(h.detail, status_code=200 if h.ok else 503)
+
+
+@router.get("/terms")
+def terms(request: Request):
+    return render(request, "terms.html")
+
+
+@router.get("/privacy")
+def privacy(request: Request):
+    return render(request, "privacy.html")
+
+
+@router.get("/styleguide")
+def styleguide(request: Request):
+    return render(request, "styleguide.html")
+
+
+# ------------------------------------------------------------------------------- auth
+
+
+@router.get("/login")
+def login_page(request: Request, next: str | None = None):
+    if optional_user(request):
+        return redirect(safe_next(next), 302)
+    if next:
+        request.session["next"] = safe_next(next)
+    return render(request, "login.html", dev_login=request.app.state.settings.dev_login)
+
+
+@router.get("/auth/google/login")
+async def google_login(request: Request):
+    settings: Settings = request.app.state.settings
+    if not (settings.google_client_id and settings.google_client_secret):
+        flash(request, "Google sign-in is not set up yet.", "error")
+        return redirect("/login")
+    return await request.app.state.oauth.google.authorize_redirect(
+        request, settings.google_redirect_uri
+    )
+
+
+@router.get("/auth/google/callback")
+async def google_callback(request: Request, db: Session = Depends(get_db)):
+    try:
+        token = await request.app.state.oauth.google.authorize_access_token(request)
+        claims = dict(token.get("userinfo") or {})
+        user, created = login_google_user(db, claims)
+    except LoginRefused as exc:
+        flash(request, str(exc), "error")
+        return redirect("/login")
+    except (OAuthError, KeyError, ValueError):
+        flash(request, "Sign-in did not complete. Please try again.", "error")
+        return redirect("/login")
+    nxt = safe_next(request.session.get("next"))
+    request.session.clear()  # new session on login: no fixation
+    request.session["uid"] = user.id
+    request.session["csrf"] = secrets.token_urlsafe(32)
+    if created:
+        flash(request, "Welcome! Three open-access sample papers are in your library.", "success")
+    return redirect(nxt)
+
+
+@router.post("/dev-login", dependencies=csrf)
+def dev_login(request: Request, email: str = Form(...), db: Session = Depends(get_db)):
+    """Local testing only. A 404 unless PAPERBRIEF_DEV_LOGIN is set."""
+    settings: Settings = request.app.state.settings
+    if not settings.dev_login:
+        raise HTTPException(status_code=404)
+    email = email.strip().lower()
+    try:
+        user, _ = login_google_user(
+            db, {"sub": f"dev:{email}", "email": email, "email_verified": True, "name": email}
+        )
+    except LoginRefused as exc:
+        flash(request, str(exc), "error")
+        return redirect("/login")
+    request.session.clear()
+    request.session["uid"] = user.id
+    request.session["csrf"] = secrets.token_urlsafe(32)
+    return redirect("/library")
+
+
+@router.post("/logout", dependencies=csrf)
+def logout(request: Request):
+    request.session.clear()
+    return redirect("/")
+
+
+# ----------------------------------------------------------------------------- library
+
+
+@router.get("/library")
+def library_page(
+    request: Request,
+    c: str | None = None,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    collections = library.list_collections(db, user)
+    current = None
+    if c == "unsorted":
+        items = library.list_papers(db, user, only_unsorted=True)
+    elif c and c.isdigit():
+        current = library.get_collection(db, user, int(c))
+        if current is None:
+            raise HTTPException(status_code=404)
+        items = library.list_papers(db, user, collection_id=current.id)
+    else:
+        c = None
+        items = library.list_papers(db, user)
+    return render(
+        request,
+        "library.html",
+        user=user,
+        items=items,
+        collections=collections,
+        unsorted=library.unsorted_count(db, user),
+        current=current,
+        view=c or "all",
+    )
+
+
+@router.post("/collections", dependencies=csrf)
+def collection_create(
+    request: Request,
+    name: str = Form(""),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        col = library.create_collection(db, user, name)
+    except library.LibraryError as exc:
+        flash(request, str(exc), "error")
+        return redirect("/library")
+    flash(request, f"Created “{col.name}”.", "success")
+    return redirect(f"/library?c={col.id}")
+
+
+@router.post("/collections/{collection_id}/rename", dependencies=csrf)
+def collection_rename(
+    collection_id: int,
+    request: Request,
+    name: str = Form(""),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        library.rename_collection(db, user, collection_id, name)
+        flash(request, "Renamed.", "success")
+    except library.LibraryError as exc:
+        flash(request, str(exc), "error")
+    return redirect(f"/library?c={collection_id}")
+
+
+@router.post("/collections/{collection_id}/delete", dependencies=csrf)
+def collection_delete(
+    collection_id: int,
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        library.delete_collection(db, user, collection_id)
+        flash(request, "Collection deleted. Its papers are in Unsorted.", "success")
+    except library.LibraryError as exc:
+        flash(request, str(exc), "error")
+    return redirect("/library")
+
+
+@router.post("/library/samples", dependencies=csrf)
+def restore_samples(
+    request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)
+):
+    added = seed_user_samples(db, user)
+    flash(
+        request,
+        f"Added {added} sample paper{'s' if added != 1 else ''}."
+        if added
+        else "You have them all.",
+        "success",
+    )
+    return redirect("/library")
+
+
+@router.get("/papers/{paper_id}")
+def paper_page(
+    paper_id: int,
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    found = library.get_paper(db, user, paper_id)
+    if found is None:
+        raise HTTPException(status_code=404)
+    item, paper = found
+    return render(
+        request,
+        "paper.html",
+        user=user,
+        item=item,
+        paper=paper,
+        collections=library.list_collections(db, user),
+    )
+
+
+@router.post("/papers/{paper_id}/move", dependencies=csrf)
+def paper_move(
+    paper_id: int,
+    request: Request,
+    collection: str = Form(""),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    target = int(collection) if collection.isdigit() else None
+    try:
+        library.move_paper(db, user, paper_id, target)
+        flash(request, "Moved.", "success")
+    except library.LibraryError as exc:
+        flash(request, str(exc), "error")
+    return redirect(f"/papers/{paper_id}")
+
+
+@router.post("/papers/{paper_id}/remove", dependencies=csrf)
+def paper_remove(
+    paper_id: int,
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        library.remove_paper(db, user, paper_id)
+        flash(request, "Removed from your library.", "success")
+    except library.LibraryError as exc:
+        flash(request, str(exc), "error")
+    return redirect("/library")
+
+
+# ------------------------------------------------------------------------------- add
+
+
+@router.get("/add")
+def add_page(request: Request, user: User = Depends(require_user)):
+    return render(
+        request,
+        "add.html",
+        user=user,
+        statement=STATEMENT,
+        statement_version=STATEMENT_VERSION,
+        bases=BASES,
+        form={},
+    )
+
+
+@router.post("/add/link", dependencies=csrf)
+def add_link(
+    request: Request,
+    link: str = Form(""),
+    basis: str = Form(""),
+    confirm: str = Form(""),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        request_link(db, user, link=link, checked=confirm == "yes", basis=basis or None)
+    except (ConsentError, SourceError) as exc:
+        db.rollback()
+        return render(
+            request,
+            "add.html",
+            status_code=400,
+            user=user,
+            statement=STATEMENT,
+            statement_version=STATEMENT_VERSION,
+            bases=BASES,
+            form={"link": link, "basis": basis},
+            error=str(exc),
+        )
+    flash(
+        request, "Link saved. It will be fetched once paper processing is switched on.", "success"
+    )
+    return redirect("/me/status")
+
+
+# --------------------------------------------------------------------------- status
+
+
+@router.get("/me/status")
+def my_status(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    return render(
+        request, "status_me.html", user=user, s=user_status(db, request.app.state.settings, user)
+    )
+
+
+@router.get("/admin/status")
+def admin_status_page(
+    request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)
+):
+    data = admin_status(db, request.app.state.engine, request.app.state.settings)
+    return render(
+        request,
+        "status_admin.html",
+        user=user,
+        a=data,
+        uptime=format_uptime(data["uptime_seconds"]),
+    )
+
+
+# -------------------------------------------------------------------------- account
+
+
+@router.get("/account")
+def account_page(
+    request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)
+):
+    owned = db.scalar(select(func.count(Paper.id)).where(Paper.owner_user_id == user.id)) or 0
+    return render(request, "account.html", user=user, owned=owned)
+
+
+@router.post("/account/delete", dependencies=csrf)
+def account_delete(
+    request: Request,
+    confirm: str = Form(""),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    if confirm.strip().upper() != "DELETE":
+        flash(request, "Type DELETE to confirm.", "error")
+        return redirect("/account")
+    library.delete_account(db, user)
+    request.session.clear()
+    flash(request, "Your account and everything private to it were deleted.", "success")
+    return redirect("/")

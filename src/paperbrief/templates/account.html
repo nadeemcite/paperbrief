@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Account · Paperbrief{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Your account</h1></div>
+<div class="card prose mb1">
+  <p>Signed in as <b>{{ user.email }}</b>. Only you can see this page.</p>
+  <p class="muted">You have {{ owned }} private paper{{ '' if owned == 1 else 's' }} saved.</p>
+</div>
+<div class="card prose">
+  <h2>Delete my account</h2>
+  <p>This permanently deletes your account, your library, your notes and everything we saved from your papers (extracted text, flash cards, quiz questions and the paper memory). It cannot be undone.</p>
+  <form method="post" action="/account/delete" data-confirm="Delete your account and everything in it?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field"><label for="del">Type DELETE to confirm</label><input id="del" name="confirm" type="text" autocomplete="off" required></div>
+    <button class="btn btn-danger" type="submit">Delete everything</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}My status · Paperbrief{% endblock %}
+{% block content %}
+<div class="page-head"><h1>My status</h1></div>
+<div class="stats">
+  <div class="card stat"><b>{{ s.remaining_today }}</b><span class="muted">of {{ s.daily_limit }} new papers left today</span>
+    <div class="meter {% if s.used_today == 0 %}meter-0{% elif s.used_today >= s.daily_limit %}meter-100{% else %}meter-50{% endif %}" aria-hidden="true"><span></span></div></div>
+  <div class="card stat"><b>{{ s.paper_count }}</b><span class="muted">papers in your library</span></div>
+  <div class="card stat"><b>{{ s.pending_links }}</b><span class="muted">links waiting to be fetched</span></div>
+</div>
+<div class="card">
+  <h2>Your jobs</h2>
+  {% if s.jobs %}
+  <table>
+    <thead><tr><th>Job</th><th>Status</th><th>Step</th><th>Note</th></tr></thead>
+    <tbody>
+    {% for j in s.jobs %}<tr><td>#{{ j.id }}</td><td>{{ j.status }}</td><td>{{ j.stage or '–' }}</td><td>{{ j.error or '' }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No jobs yet. When you add a paper, its progress shows up here in plain words.</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -53,3 +53,15 @@ Recorded from Nadeem's reply. The checklist text is from PHASE0_CHECKLIST.md.
 - The 2 sample papers besides "Attention Is All You Need" (Nadeem picks from `docs/SAMPLE_CANDIDATES.md`), and the licence question on "Attention Is All You Need" itself.
 - The SSH jump host, user and key, if they are not in Secret Manager. Phase 0 found no SSH key, host or user there (see `docs/REQUIREMENTS.md`), so this is a blocker for Phase 1.
 - Approval of the design direction.
+
+## Phase 1 decisions (Nadeem, 13 Dec 2026)
+
+- **Database:** connect directly over TLS, `sslmode=verify-full`, with the Secret Manager entry `digital-ocean-cred` (the DB CA certificate) as the root cert. **No SSH tunnel.** The SSH blocker is closed. DB name `paperbrief`.
+- **Sample papers for new accounts:** Kaptchuk, "Placebos without deception" (CC0); Kross, "Facebook use predicts declines in subjective well-being" (CC BY); and, instead of "Attention Is All You Need", an openly licensed (CC BY or CC0), well-known AI/ML paper. The agent picks one, verifies its licence on the source page, and proposes it for Nadeem.
+- **Legal safeguards in v1:**
+  1. Everything is private per user. No public share links, no search of user uploads.
+  2. **Delete only the original PDF file after text extraction.** The extracted content is kept, private to the owning user (correction by Nadeem): full text with page and section structure, chunks, figure and table captions, metadata, and a "paper memory graph" (concepts, definitions, relations, links to source quote spans). The schema is designed in Phase 1 so chat with paper, notes, deeper study and RAG (pgvector if available on DigitalOcean) can build on it. Populating the graph is Phase 2's pipeline.
+  3. Mandatory checkbox before any upload or link-add: the user confirms they own the paper, it is open access, or they obtained it legitimately. The confirmation rule and the record design are built in Phase 1. The live upload form comes with ingest in Phase 2.
+  4. `/terms` and `/privacy` pages: users are responsible for what they upload, the PDF file is deleted while extracted content is kept privately for the owner, takedown contact, account removal for repeat infringers. A placeholder is shown only if Nadeem has not given a contact (open question).
+  5. Besides upload, a paper can be added by an arXiv or DOI open-access link. Design and data model in Phase 1, the fetch itself in Phase 2.
+- **Deployment:** app on 127.0.0.1:8400 with a restart policy so `https://paperbrief.devnadeem.com` is live.

@@ -71,6 +71,8 @@ Errors: none. The list has 27 models, including `glm-5.2`, `glm-5.3`, `glm-5.3-f
 - Uploaded PDFs are deleted after extraction. Extracted text and generated content are kept. The upload page says so.
 - Data model first draft: `PLAN.md` section 8 (`users`, `collections`, `papers`, `library_items`, `jobs`, `artifacts`, `daily_usage`). Prefer a `paperbrief` schema inside the `paperbrief` database.
 
+> **Superseded in Phase 1 (Nadeem, 13 Dec 2026):** the SSH tunnel is dropped. The app connects directly over TLS with `sslmode=verify-full`, using `digital-ocean-cred` as the CA. Sections 7.4 and 7.5 and the tunnel items in the diagram and the open-items table are history. `/healthz` shows database state only. Papers are private per user, only the original PDF is deleted after extraction, and the content and a paper memory graph are kept privately (see `PLAN.md` Amendments 6 to 9).
+
 ## 7. Database access over SSH, secret flow and Phase 0 findings
 
 ### 7.1 Decisions (Nadeem)
@@ -190,7 +192,7 @@ Self-hosted variable fonts under the SIL OFL (no third-party font CDN, no tracki
 
 ### 8.7 How Nadeem approves it
 
-Phase 1 ships a `/styleguide` page (behind login, in the admin menu) showing the palette in both modes, the type scale, sample slide, a flip card, quiz feedback states and the reduced-motion switch, so the direction is judged on the URL and not on paper. Nadeem can change any token before Phase 3 builds the slide player. The design direction itself needs his yes or edits **before Phase 1 UI work**.
+Phase 1 ships a public `/styleguide` page (it shows only design tokens, no user data) showing the palette in both modes, the type scale, sample slide, a flip card, quiz feedback states and the reduced-motion switch, so the direction is judged on the URL and not on paper. Nadeem can change any token before Phase 3 builds the slide player. The design direction itself needs his yes or edits **before Phase 1 UI work**.
 
 ## 9. Workflow diagram
 
@@ -242,7 +244,7 @@ Additions from the amendments:
 
 | # | Item | Owner | Needed by |
 |---|---|---|---|
-| 1 | **Blocker:** SSH jump host, SSH user and private key are not in Secret Manager (`digital-ocean-cred` is a CA certificate). Choose option A or B in 7.5. | Nadeem | Phase 1 (DB connection) |
+| 1 | ~~Blocker~~ **Closed in Phase 1** (direct TLS, no tunnel). SSH jump host, SSH user and private key are not in Secret Manager (`digital-ocean-cred` is a CA certificate). Choose option A or B in 7.5. | Nadeem | Phase 1 (DB connection) |
 | 2 | Pick the medical-adjacent and psychology samples from `SAMPLE_CANDIDATES.md` (recommended A1 and B1). | Nadeem | Before Phase 1 ends |
 | 3 | "Attention Is All You Need" is under arXiv's non-exclusive distribution licence, not an open licence. Choose option 1, 2 or 3 in `SAMPLE_CANDIDATES.md`. | Nadeem | Before Phase 1 ends |
 | 4 | Whitelist the origin and redirect URI on the reused OAuth client. Check the consent screen is In production. | Nadeem | Phase 1 sign-in test |

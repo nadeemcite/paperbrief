@@ -21,6 +21,13 @@ Paperbrief turns a research-paper PDF into a small learning pack: **story-style 
 4. **Model calls use the OpenAI SDK only** (the `openai` Python package, Chat Completions format, `client.models.list()` and `client.chat.completions.create()`). Never Ollama's native API, never the `ollama` Python client. Base URL, key and model per task all come from env, so any OpenAI-compatible provider can be swapped in. This also applies to model checks, evals and tests.
 5. **UI quality is a requirement.** The UI must be very aesthetic and education-friendly, with smooth, well-judged animation that students will love: thoughtful typography and colour, micro-interactions, slide transitions, card flips, quiz feedback. Reduced-motion is supported. The design direction is in `docs/REQUIREMENTS.md` (section "Design direction") and is approved by Nadeem before Phase 1 UI work.
 
+### Amendments from Nadeem (13 Dec 2026, Phase 1 brief). These win over everything above and below, including the Phase 0 amendments.
+
+6. **Database: direct TLS, no SSH tunnel.** `sslmode=verify-full` with `digital-ocean-cred` (the DB CA certificate) as root cert. Sections 4.1, 8 (diagram), 15 and 16 that mention an SSH tunnel are superseded. `/healthz` reports database state (`ok` or `database unreachable`), not tunnel state. The app refuses any Postgres database other than `paperbrief`.
+7. **Papers are private per user (changes section 8).** The line "papers: shared by hash so the same PDF is processed once" is replaced: a user paper has `owner_user_id` and is visible only through that owner's library. Only the sample papers (CC0 / CC BY, `owner_user_id` NULL, `is_sample`) are shared. No public share links, no search of user uploads.
+8. **Only the original PDF is deleted after extraction; the content is kept, private to the owner.** Kept per paper: extracted text with page and section structure, chunks, figure and table captions, metadata, and a paper memory graph (concepts, definitions, relations, links to source quote spans). Schema (Phase 1): `paper_pages`, `paper_sections`, `paper_chunks`, `paper_captions`, `chunk_embeddings` (portable JSON column plus a pgvector `embedding_vec` column, no fixed dimension and no index until the embedding model is chosen), `quote_spans`, `concepts`, `concept_relations`, `concept_quote_links`, `relation_quote_links`, `notes`. Phase 2's pipeline populates it. Deleting a paper or an account cascades to all of it.
+9. **Consent and sources.** A mandatory confirmation (owner / open access / legitimately obtained) is recorded in `upload_confirmations` (statement version and sha256) before any `paper_sources` row (kind upload, arxiv or doi, status pending). Phase 1 ships the rule, the record and the link-add form. The fetch and the file upload come in Phase 2. `/terms` and `/privacy` ship in Phase 1.
+
 This file is written for the AI coding agent. Follow it phase by phase. Keep decisions unless clearly broken, and log changes in `NOTES.md`. **Stop after each phase for review.** No separate dev or uat environments. Nadeem checks progress on the one URL.
 
 **Time note:** this scope is bigger than one day. It is planned as 5 phases, not as a single-day build. Finish phases in order, and use the cut-first list (section 20) rather than rushing.
@@ -223,7 +230,7 @@ flowchart LR
 
 - `users`: id, provider, provider_sub, email, display name, target language, created_at.
 - `collections`: id, user_id, name. One level only.
-- `papers`: id, sha256 of PDF, title, source language, extracted English text, page markers, is_sample. Shared by hash so the same PDF is processed once.
+- `papers`: id, owner_user_id (NULL for the shared samples), sha256 of PDF, title, source language, extracted English text, page markers, is_sample, pdf_deleted_at. Private per owner (Amendment 7). The PDF itself is never stored (Amendment 8). Full schema in `src/paperbrief/models.py`.
 - `library_items`: user_id, paper_id, collection_id (nullable = Unsorted), added_at, removed flag.
 - `jobs`: id, user_id, paper_id, status, stage, error, created_at, counts toward daily limit.
 - `artifacts`: paper_id, kind (outline, slides, flashcards, quiz), language, JSON content, model names, gate result.
@@ -383,7 +390,7 @@ Creating or pushing the public repo is done only when Nadeem says so.
 
 Decided (Nadeem, 13 Dec 2026):
 - Login: Google sign-in. Callback `/auth/google/callback`, origin and redirect on `https://paperbrief.devnadeem.com`.
-- DB access: SSH tunnel with the key from Secret Manager. No IP added to trusted sources.
+- DB access: direct TLS (`verify-full`, CA from `digital-ocean-cred`), no SSH tunnel (Amendment 6). No IP added to trusted sources.
 - Admin page: `/admin/status` behind Nadeem's Google login, admin email `nadeem.sajjad.1991@gmail.com`.
 - Daily limit: 2 new papers per user, resets at midnight Asia/Bangkok.
 - Database: DigitalOcean database named `paperbrief`, already created by Nadeem.
@@ -405,4 +412,4 @@ Still open:
 5. Collection rename UI details.
 6. Flash card shuffle animation.
 
-Never cut: login and user isolation, the SSH tunnel (no trusted-sources change), daily limit, quote gate, `--dry-run`, `--resume`, escaping, the 3 features in basic form, status pages, restart policy, Docker, CI, `REPORT.md`.
+Never cut: login and user isolation, DB over verified TLS (no trusted-sources change), daily limit, quote gate, `--dry-run`, `--resume`, escaping, the 3 features in basic form, status pages, restart policy, Docker, CI, `REPORT.md`.

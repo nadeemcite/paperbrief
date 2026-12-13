@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ paper.title }} · Paperbrief{% endblock %}
+{% block content %}
+<p><a href="/library">← Library</a></p>
+<div class="page-head">
+  <div class="prose">
+    <div class="chip-row mb0">
+      {% if paper.is_sample %}<span class="chip chip-warm">Sample</span>{% else %}<span class="chip">Private to you</span>{% endif %}
+      {% if paper.license %}<span class="chip chip-open">{{ paper.license }}</span>{% endif %}
+    </div>
+    <h1>{{ paper.title }}</h1>
+    <p class="muted">{{ (paper.authors or [])|join(', ') }}{% if paper.year %} · {{ paper.year }}{% endif %}</p>
+  </div>
+</div>
+
+<div class="grid mb1">
+  <div class="card"><h3>🎞️ Story slides</h3><p class="muted">The explainer story for this paper.</p><span class="chip">Coming in the next update</span></div>
+  <div class="card"><h3>🗂️ Flash cards</h3><p class="muted">Key ideas and terms.</p><span class="chip">Coming in the next update</span></div>
+  <div class="card"><h3>🧠 Quiz bank</h3><p class="muted">100 questions with explanations.</p><span class="chip">Coming in the next update</span></div>
+</div>
+
+<div class="card prose mb1">
+  {% if paper.abstract %}<h2>About</h2><p>{{ paper.abstract }}</p>{% endif %}
+  {% if paper.attribution %}<p class="small muted"><b>Source and licence.</b> {{ paper.attribution }}
+    {% if paper.source_url %}<a href="{{ paper.source_url }}" rel="noopener noreferrer" target="_blank">Original paper</a>{% endif %}
+    {% if paper.license_url %} · <a href="{{ paper.license_url }}" rel="noopener noreferrer" target="_blank">Licence</a>{% endif %}</p>{% endif %}
+</div>
+
+<div class="card">
+  <h3>Organise</h3>
+  <form class="inline-form" method="post" action="/papers/{{ paper.id }}/move">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="mv">Collection</label>
+    <select id="mv" name="collection">
+      <option value="" {% if not item.collection_id %}selected{% endif %}>Unsorted</option>
+      {% for col in collections %}<option value="{{ col.id }}" {% if item.collection_id == col.id %}selected{% endif %}>{{ col.name }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-sm" type="submit">Move</button>
+  </form>
+  <form class="inline-form ml1" method="post" action="/papers/{{ paper.id }}/remove"
+        data-confirm="{% if paper.is_sample %}Remove this sample from your library? You can add the samples back later.{% else %}Delete this paper and everything saved from it? This cannot be undone.{% endif %}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn btn-sm btn-ghost" type="submit">{% if paper.is_sample %}Remove{% else %}Delete{% endif %}</button>
+  </form>
+</div>
+{% endblock %}
