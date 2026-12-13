@@ -688,6 +688,21 @@ def score_attempt(
     return {"score": right, "total": len(picks), "results": results}
 
 
+def check_answer(
+    bank: dict[str, Any], picks: list[list[Any]], n: int, choice: int
+) -> dict[str, Any]:
+    """Mark ONE answer straight away (practice, not an exam). `n` is the question number as shown
+    (1 to len(picks)) and `choice` the displayed option picked. Nothing is stored: the signed
+    token already says which questions were asked."""
+    if not 1 <= n <= len(picks):
+        raise AttemptError("That question is not part of this quiz.")
+    if not 0 <= choice < OPTION_COUNT:
+        raise AttemptError("That option does not exist.")
+    got = score_attempt(bank, picks, [choice if i == n - 1 else None for i in range(len(picks))])
+    r = got["results"][n - 1]
+    return {**r, "chosen": choice}
+
+
 def window_texts_for(chunks: list, pages: list[str], builder: Any) -> list[str]:
     """The paper's text windows for question writing (builder is memory.windows)."""
     return builder(chunks, pages)
@@ -699,6 +714,7 @@ __all__ = [
     "LLMError",
     "TARGET",
     "build_quiz",
+    "check_answer",
     "pick_attempt",
     "present_attempt",
     "read_attempt",

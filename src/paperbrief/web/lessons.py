@@ -13,6 +13,7 @@ import random
 from typing import Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from paperbrief import ingest, library, store
@@ -186,6 +187,35 @@ def quiz_start(
         letters=quiz_mod.LETTERS,
         **lesson_context(user, paper, shown, choices),
     )
+
+
+@router.post("/papers/{paper_id}/quiz/check", dependencies=csrf)
+async def quiz_check(
+    paper_id: int,
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    """Feedback for one answer, right after it is picked. The answer is only revealed for the
+    question that was just answered, and nothing is saved."""
+    paper = own_paper(db, user, paper_id)
+    form = await request.form()
+    secret = request.app.state.settings.secret_key.get_secret_value()
+    try:
+        lang, picks = quiz_mod.read_attempt(secret, str(form.get("token", "")), user.id, paper.id)
+        bank = _bank(db, paper, lang)
+        if bank is None:
+            raise quiz_mod.AttemptError("This quiz is no longer available. Please start a new one.")
+        number, choice = str(form.get("n", "")), _answer(form.get("choice"))
+        if not number.isdigit() or choice is None:
+            raise quiz_mod.AttemptError("That answer could not be read.")
+        r = quiz_mod.check_answer(bank, picks, int(number), choice)
+    except quiz_mod.AttemptError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400, headers=NO_STORE)
+    html = request.app.state.templates.env.get_template("_quiz_feedback.html").render(
+        r=r, letters=quiz_mod.LETTERS
+    )
+    return JSONResponse({"ok": r["ok"], "correct": r["correct"], "html": html}, headers=NO_STORE)
 
 
 @router.post("/papers/{paper_id}/quiz/score", dependencies=csrf)

@@ -269,7 +269,7 @@ class FakeLLM:
                     {
                         "id": cid,
                         "front": f"What should you remember about {topic}?",
-                        "back": f"{topic} as the paper explains it, in plain words.",
+                        "back": " ".join(topic.split()[:2]).rstrip(".") or "Yes",
                         "why": f"It helps you follow the rest of the paper ({kind}).",
                     }
                     for cid, kind, topic in found

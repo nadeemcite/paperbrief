@@ -11,7 +11,7 @@
   </div>
   <div class="deck-head">
     <h1>Flash cards <span class="muted deck-lang">· {{ lang_name }}</span></h1>
-    <p class="muted m0">{{ total }} cards. Flip a card to see the answer, why it matters and the quote that backs it up.</p>
+    <p class="muted m0">{{ total }} cards. Flip a card for the quick answer and the quote that backs it up.</p>
   </div>
   {% if missing_translation %}
   <form class="notice deck-notice" method="post" action="/papers/{{ paper.id }}/translate">
@@ -37,7 +37,7 @@
         <section class="fc-face fc-back" data-face="back" aria-label="Back">
           <p class="fc-eyebrow"><span class="chip chip-ok">Answer</span><span class="fc-concept-s">{{ c.concept }}</span></p>
           <p class="fc-a">{{ c.back }}</p>
-          <p class="fc-why"><b>Why it matters.</b> {{ c.why }}</p>
+          <p class="fc-why">{{ c.why }}</p>
           {% with q = c.quote, qclass = 'qcard-sm' %}{% include "_quote.html" %}{% endwith %}
         </section>
       </div>

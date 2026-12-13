@@ -225,6 +225,11 @@ def process_samples(
         "--redo-slides",
         help="Drop the sample papers' story slides and make them again (after a slide redesign).",
     ),
+    redo_cards: bool = typer.Option(
+        False,
+        "--redo-cards",
+        help="Drop the sample papers' flash cards (every language) and make them again.",
+    ),
     translate: str = typer.Option(
         "",
         "--translate",
@@ -247,6 +252,13 @@ def process_samples(
                 delete(Artifact).where(Artifact.kind == "slides", Artifact.paper_id.in_(ids))
             ).rowcount
         console.print(f"dropped {gone} old sample slide deck(s)")
+    if redo_cards:
+        with session_scope(factory) as db:
+            ids = list(db.scalars(select(Paper.id).where(Paper.owner_user_id.is_(None))))
+            gone = db.execute(
+                delete(Artifact).where(Artifact.kind == "flashcards", Artifact.paper_id.in_(ids))
+            ).rowcount
+        console.print(f"dropped {gone} old sample flash card deck(s)")
     w = Worker(settings, factory)
     w.recover()
     console.print(f"queued {w.enqueue_samples()} sample job(s)")

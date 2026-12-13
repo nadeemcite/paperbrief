@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import random
 import re
+from html import unescape
 
 import pytest
 from sqlalchemy import func, select
@@ -468,7 +470,7 @@ def test_everything_on_the_new_pages_is_escaped(client, oauth, settings, factory
         deck = store.lesson_artifact(s, pid, "flashcards")
         content = dict(deck.content)
         cards = [dict(c) for c in content["cards"]]
-        cards[0].update(concept=evil, front=evil, back=evil, why=evil)
+        cards[0].update(concept=evil, front=evil, back="<script>alert(1)</script>", why=evil)
         cards[0]["quote"] = {**cards[0]["quote"], "text": evil}
         content["cards"] = cards
         deck.content = content
@@ -545,6 +547,93 @@ def test_the_step_list_names_cards_and_quiz():
         "cards",
         "quiz",
     }
+
+
+def test_long_card_answers_are_rejected_and_asked_for_again():
+    known = {"c1", "c2", "c3"}
+    raw = json.dumps(
+        {
+            "cards": [
+                {
+                    "id": "c1",
+                    "front": "What is an adapter?",
+                    "back": "Small block",
+                    "why": "Cheap.",
+                },
+                {
+                    "id": "c2",
+                    "front": "What does the adapter do?",
+                    "back": "It trains a small block of weights while the rest stays frozen.",
+                    "why": "Cheap.",
+                },
+                {"id": "c3", "front": "How many runs were there?", "back": "12.", "why": "Scale."},
+            ]
+        }
+    )
+    got = cards_mod.parse_cards(raw, known)
+    assert set(got) == {"c1", "c3"}  # the paragraph answer is dropped, the quick ones stay
+    assert got["c3"]["back"] == "12"
+    assert cards_mod.short_answer("Chain-of-thought prompting")
+    assert not cards_mod.short_answer("one two three four five six")
+
+
+def test_a_rejected_long_answer_is_generated_again():
+    from paperbrief.pipeline.memory import ConceptItem, Memory, QuoteRef
+
+    def concept(i):
+        q = QuoteRef(1, 0, 10, f"Fact number {i} is stated here.")
+        return ConceptItem(f"Idea{i}", "method", "A thing.", 3, [], q)
+
+    mem = Memory(concepts=[concept(i) for i in range(8)])
+    calls = {"n": 0}
+
+    class Wordy(FakeLLM):
+        def complete(self, **kw):
+            raw = super().complete(**kw)
+            if kw.get("stage") != "cards":
+                return raw
+            calls["n"] += 1
+            if calls["n"] == 1:  # the first answer is a paragraph for every card
+                data = json.loads(raw)
+                for c in data["cards"]:
+                    c["back"] = "A long explanation that goes on and on for far too many words."
+                return json.dumps(data)
+            return raw
+
+    deck = cards_mod.build_cards({"title": "T", "one_line": "x"}, mem, Wordy(), "m", workers=1)
+    assert calls["n"] >= 2 and len(deck["cards"]) == 8
+    assert all(cards_mod.short_answer(c["back"]) for c in deck["cards"])
+
+
+def test_a_deck_with_a_paragraph_answer_is_not_valid():
+    card = {
+        "id": 1,
+        "kind": "concept",
+        "concept": "Adapter",
+        "front": "What is an adapter?",
+        "back": "A small trained block that is added to the frozen model and learns the task.",
+        "why": "Cheap.",
+        "quote": {"text": "Adapters are small.", "page": 1, "translated": False},
+    }
+    assert not cards_mod.valid_deck({"cards": [card]})
+    assert cards_mod.valid_deck({"cards": [{**card, "back": "A small block"}]})
+
+
+def test_a_translated_card_answer_that_stays_long_is_refused(client, oauth, settings, factory):
+    pid = add_paper(client, oauth, settings, factory)
+    deck = artifact(factory, pid, "flashcards")
+
+    class Wordy(FakeLLM):
+        def complete(self, **kw):
+            raw = super().complete(**kw)
+            data = json.loads(raw)
+            for e in data.get("items", []):
+                if "[ES]" in e["t"] and len(e["t"]) < 40:
+                    e["t"] += " y además una explicación larga que sigue y sigue sin parar"
+            return json.dumps(data)
+
+    with pytest.raises(Exception, match="too long"):
+        localize.translate_content(deck, "es", Wordy(), "m", workers=1, max_tokens=4000)
 
 
 # ------------------------------------------------------------------------ translation
@@ -657,6 +746,91 @@ def test_a_translated_quiz_is_scored_in_that_language(client, oauth, settings, f
         f"/papers/{pid}/quiz/score", data={"csrf_token": token, "token": tok, "q1": "0"}
     )
     assert r.status_code == 200 and "[ES] " in r.text and 'lang="es"' in r.text
+
+
+def check(client, pid, token, csrf, n, choice):
+    return client.post(
+        f"/papers/{pid}/quiz/check",
+        data={"csrf_token": csrf, "token": token, "n": str(n), "choice": str(choice)},
+    )
+
+
+def test_each_answer_is_checked_right_away_with_the_explanation(client, oauth, settings, factory):
+    pid = add_paper(client, oauth, settings, factory)
+    page = start_quiz(client, pid).text
+    token = re.search(r'name="token" value="([^"]+)"', page).group(1)
+    csrf = csrf_of(client, f"/papers/{pid}/quiz")
+    bank = bank_of(factory, pid)
+    stems = [unescape(x) for x in re.findall(r'<span class="qq-stem">(.*?)</span>', page, re.S)]
+    q = next(q for q in bank["questions"] if q["q"] == stems[0])
+    shown = [
+        unescape(x) for x in re.findall(r'<span class="opt-text">(.*?)</span>', page, re.S)[:4]
+    ]
+    right = shown.index(q["options"][q["answer"]])
+    good = check(client, pid, token, csrf, 1, right)
+    assert good.status_code == 200 and good.headers["cache-control"] == "no-store"
+    body = good.json()
+    assert body["ok"] is True and body["correct"] == right
+    assert "Correct!" in body["html"] and "From the paper · page" in body["html"]
+    wrong = (right + 1) % 4
+    bad = check(client, pid, token, csrf, 1, wrong).json()
+    assert bad["ok"] is False and bad["correct"] == right  # the right one is shown
+    assert "Not quite." in bad["html"] and q["options"][q["answer"]] in bad["html"]
+    assert q["explanation"] in bad["html"] and q["quote"]["text"] in bad["html"]
+    # asking about one question does not give away another
+    assert stems[1] not in bad["html"]
+
+
+def test_checking_needs_a_valid_token_a_real_question_and_csrf(client, oauth, settings, factory):
+    pid = add_paper(client, oauth, settings, factory)
+    page = start_quiz(client, pid).text
+    token = re.search(r'name="token" value="([^"]+)"', page).group(1)
+    csrf = csrf_of(client, f"/papers/{pid}/quiz")
+    assert check(client, pid, "nonsense", csrf, 1, 0).status_code == 400
+    assert check(client, pid, token, csrf, 99, 0).status_code == 400
+    assert check(client, pid, token, csrf, 1, 7).status_code == 400
+    assert check(client, pid, token, "bad", 1, 0).status_code == 403
+
+
+def test_a_check_makes_nothing_in_the_database(client, oauth, settings, factory):
+    pid = add_paper(client, oauth, settings, factory)
+    page = start_quiz(client, pid).text
+    token = re.search(r'name="token" value="([^"]+)"', page).group(1)
+    csrf = csrf_of(client, f"/papers/{pid}/quiz")
+    with factory() as s:
+        before = {
+            t: s.scalar(select(func.count()).select_from(Base.metadata.tables[t]))
+            for t in Base.metadata.tables
+        }
+    check(client, pid, token, csrf, 1, 0)
+    with factory() as s:
+        after = {
+            t: s.scalar(select(func.count()).select_from(Base.metadata.tables[t]))
+            for t in Base.metadata.tables
+        }
+    assert before == after
+
+
+def test_the_quiz_script_gives_feedback_locks_and_has_next_with_keys():
+    js = (STATIC / "js" / "quiz.js").read_text(encoding="utf-8")
+    assert "/quiz/check" not in js and "data-check-url" in js  # the url comes from the page
+    for needle in ("is-right", "is-wrong", "is-correct", "disabled", '"enter"', "data-next"):
+        assert needle in js
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+    for cls in (".opt.is-right", ".opt.is-wrong", ".qq-feedback"):
+        assert cls in css
+
+
+def test_a_translated_answer_is_checked_in_that_language(client, oauth, settings, factory):
+    pid = add_paper(client, oauth, settings, factory)
+    set_language(client, "es")
+    token = csrf_of(client, f"/papers/{pid}")
+    client.post(f"/papers/{pid}/translate", data={"csrf_token": token})
+    run_worker(settings, factory)
+    page = start_quiz(client, pid, lang="es").text
+    tok = re.search(r'name="token" value="([^"]+)"', page).group(1)
+    body = check(client, pid, tok, token, 1, 0).json()
+    assert "[ES] " in body["html"]
 
 
 def test_a_right_to_left_language_sets_the_page_direction(client, oauth, settings, factory):

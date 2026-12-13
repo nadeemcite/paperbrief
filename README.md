@@ -2,7 +2,7 @@
 
 Turns a research paper into story-style slides, flash cards and an interview-style quiz bank. Sign in with Google, keep a private library of papers, organise it in collections.
 
-Status: Phase 3 (sign-in, library, PDF and arXiv/DOI intake, job queue, paper memory, and story-style explainer slides). Flash cards, quizzes and translation arrive in Phase 4.
+Status: Phase 4 (sign-in, library, PDF and arXiv/DOI intake, job queue, paper memory, story-style explainer slides, flash cards with quick answers, a practice quiz with instant feedback, and translation).
 
 - Live: https://paperbrief.devnadeem.com
 - Plan and requirements: `docs/`

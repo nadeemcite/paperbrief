@@ -1,0 +1,6 @@
+{# Feedback shown under a question right after it is answered. `r` comes from quiz.check_answer. #}
+<p class="fb-head"><span class="fb-mark" aria-hidden="true">{{ '✓' if r.ok else '✗' }}</span>
+  <strong>{% if r.ok %}Correct!{% else %}Not quite.{% endif %}</strong>
+  {% if not r.ok %}<span class="fb-right">The answer is <b>{{ letters[r.correct] }}</b>: {{ r.options[r.correct] }}</span>{% endif %}</p>
+<p class="fb-why">{{ r.explanation }}</p>
+{% with q = r.quote, qclass = 'qcard-sm' %}{% include "_quote.html" %}{% endwith %}

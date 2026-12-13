@@ -18,6 +18,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from paperbrief.pipeline.cards import BACK_WORDS_TRANSLATED, short_answer
 from paperbrief.pipeline.lang import language_name
 from paperbrief.pipeline.llm import LLM, LLMError, ModelOutputError, parse_json
 
@@ -40,7 +41,14 @@ the same order, with the same "i".
 marks or code exactly as they are.
 - Keep each item about as long as the original. Do not add or remove ideas, explain, or answer \
 questions. Quiz options must stay different from each other and must keep their meaning.
+- Flash card answers ("back") are quick answers of a word or two: keep them that short, \
+never a sentence.
 - Plain text only: no HTML, no markdown."""
+
+SHORT_HINT = (
+    "\nEvery item here is a flash card ANSWER. Your last try was too long. Give only the key "
+    "word or short phrase (at most 5 words), no sentence."
+)
 
 
 class Slot:
@@ -106,11 +114,12 @@ def _translate_batch(
     llm: LLM,
     model: str,
     max_tokens: int | None,
+    hint: str = "",
 ) -> dict[int, str]:
     payload = [{"i": n, "t": slot.text} for n, slot in batch]
     raw = llm.complete(
         model=model,
-        system=SYSTEM.format(language=language_name(language)),
+        system=SYSTEM.format(language=language_name(language)) + hint,
         user=json.dumps(payload, ensure_ascii=False),
         stage="localize",
         max_tokens=max_tokens,
@@ -167,6 +176,7 @@ def translate_content(
         replies: dict[int, str] = {}
         for part in pool.map(run, batches):
             replies.update(part)
+    _shorten_cards(slots, replies, language, llm, model, max_tokens)
     missing = 0
     for n, slot in enumerate(slots):
         text = replies.get(n)
@@ -179,6 +189,38 @@ def translate_content(
     # Anything left untranslated keeps its English text (a few small labels at most).
     result["language"] = language
     return result
+
+
+def _too_long(slot: Slot, text: str) -> bool:
+    """A flash card answer must stay a quick answer in the other language too."""
+    return (
+        slot.key == "back"
+        and isinstance(slot.holder, dict)
+        and "front" in slot.holder
+        and not short_answer(text.rstrip(" ."), BACK_WORDS_TRANSLATED)
+    )
+
+
+def _shorten_cards(
+    slots: list[Slot],
+    replies: dict[int, str],
+    language: str,
+    llm: LLM,
+    model: str,
+    max_tokens: int | None,
+) -> None:
+    """Ask again, a few times, for card answers that came back long. If one is still long it is
+    rejected: the translation fails rather than showing a paragraph on a flash card."""
+    for _ in range(3):
+        bad = [(n, slots[n]) for n, t in replies.items() if _too_long(slots[n], t)]
+        if not bad:
+            return
+        try:
+            replies.update(_translate_batch(bad, language, llm, model, max_tokens, SHORT_HINT))
+        except ModelOutputError:
+            continue
+    if any(_too_long(slots[n], t) for n, t in replies.items()):
+        raise ModelOutputError("A translated flash card answer was too long.")
 
 
 def same_shape(english: Any, other: Any) -> bool:

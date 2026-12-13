@@ -27,8 +27,10 @@ MIN_CARDS = 20
 MAX_CARDS = 40
 BATCH = 7
 FRONT_MAX = 140
-BACK_MAX = 280
-WHY_MAX = 200
+BACK_MAX = 48
+BACK_WORDS = 5  # a quick answer: one or two words, a short phrase at most
+BACK_WORDS_TRANSLATED = 8  # other languages need a little more room
+WHY_MAX = 110
 NAME_MAX = 80
 KINDS = ("story", "concept", "relation")
 
@@ -44,9 +46,12 @@ For each card:
 - "front": a question or prompt that makes the student recall the idea. For example "What is X?", \
 "Why does X matter?", "How does X relate to Y?" or "What happens when ...?". Vary the wording \
 between cards. At most 120 characters. Do not put the answer in the front.
-- "back": the answer in plain words, one to three short sentences, at most 240 characters. Use \
-only the facts given for the item. Never invent numbers, names or results.
-- "why": one sentence on why this matters for understanding the paper, at most 160 characters.
+- "back": a QUICK ANSWER of one or two words (a term, a name, a number, yes/no, a direction such \
+as "Lower"). Only if a term or number truly needs it, a short phrase of at most 5 words. Never a \
+sentence, never a full explanation, no full stop. So write the front so that a very short answer \
+fits it, for example "Which method lets the model write its reasoning steps first?" -> \
+"Chain-of-thought prompting". Use only the facts given. Never invent numbers, names or results.
+- "why": a tiny hint of under one sentence, at most 12 words, no full stop needed.
 Write plain text only: no HTML, no markdown, no emoji. Write in English."""
 
 
@@ -73,6 +78,11 @@ def _cut(text: str, limit: int) -> str:
         return text
     cut = text[:limit].rsplit(" ", 1)[0].rstrip(",;:- ")
     return cut + "…"
+
+
+def short_answer(back: str, words: int = BACK_WORDS) -> bool:
+    """A quick answer: a few words, no sentence. Longer answers are rejected, not shortened."""
+    return 0 < len(back.split()) <= words and len(back) <= BACK_MAX
 
 
 def _quote_for_part(memory: Memory, pages: list[int]) -> QuoteRef | None:
@@ -139,15 +149,15 @@ def parse_cards(text: str, known: set[str]) -> dict[str, dict[str, str]]:
         if not isinstance(e, dict) or str(e.get("id")) not in known:
             continue
         front = _clip(e.get("front"), FRONT_MAX + 40)
-        back = _clip(e.get("back"), BACK_MAX + 80)
+        back = _clip(e.get("back"), 400).rstrip(" .")
         why = _clip(e.get("why"), WHY_MAX + 60)
-        if len(front) < 6 or len(back) < 6 or not why:
+        if len(front) < 6 or not back or not why or not short_answer(back):
             continue
         if normalised(front) == normalised(back):
             continue
         out[str(e["id"])] = {
             "front": _cut(front, FRONT_MAX),
-            "back": _cut(back, BACK_MAX),
+            "back": back,
             "why": _cut(why, WHY_MAX),
         }
     return out
@@ -215,8 +225,10 @@ def build_cards(
         answers: dict[str, dict[str, str]] = {}
         for part in pool.map(one, batches):
             answers.update(part)
-    missing = [c for c in items if c.id not in answers]
-    if missing:  # one more go for the items that were skipped
+    for _ in range(2):  # more goes for items skipped or rejected (for example a long answer)
+        missing = [c for c in items if c.id not in answers]
+        if not missing:
+            break
         try:
             answers.update(_ask(llm, model, outline, missing, max_tokens))
         except LLMError:
@@ -266,6 +278,8 @@ def valid_deck(deck: Any) -> bool:
         if not isinstance(c, dict):
             return False
         if not all(isinstance(c.get(k), str) and c[k] for k in ("front", "back", "why", "concept")):
+            return False
+        if not short_answer(c["back"], BACK_WORDS_TRANSLATED):
             return False
         q = c.get("quote")
         if not isinstance(q, dict) or not q.get("text") or not isinstance(q.get("page"), int):
