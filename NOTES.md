@@ -73,10 +73,12 @@ Known limits: a hostile PDF is bounded by page and size caps only (no per-page t
 - `/me/status` shows the new step "Make the story slides" for the signed-in person's own jobs only. Slides are visible only through the owner's library link (404 for anyone else).
 - Takedown email: `TAKEDOWN_EMAIL` (default `paperbrief@devnadeem.com`), defined once in `config.py`, shown on /terms and /privacy.
 
+- Slide-player layout bug (fixed): the landing hero's `.slide { position: absolute }` rule also matched the player's `<section class="slide">`, so decks piled on top of each other. The hero rules now live under `.stack`. Also fixed in the same pass: grid min-content stretching the page on phones, the page jumping when `history.replaceState` met a matching `id`, a fade-out flash of the whole pile on first paint, the bar's Next button never disabling on the last slide, and the stage not fitting the window. Static URLs now carry `?v=<version>-<hash of the static files>` so a CDN or browser never keeps an old stylesheet after a deploy.
+- Rule that came out of it: UI work is checked in a real browser (`tests/test_slides_browser.py`, and screenshots) and not only through HTML/CSS string tests.
+
 ## Open points
 
-- No visual browser check of the slide player was possible on this box; it is covered by tests of structure, CSP and escaping, and the real sample decks were rendered and parsed for inline styles and handlers.
 - Google OAuth: origin and redirect URI whitelist and "In production" consent screen are unverified until the first real sign-in.
 - Embedding model and dimension for RAG are decided in Phase 5 evals.
 - `HEAD` requests return 405.
-- No headless browser exists on this box, so the UI was checked through tests (structure, headers, CSP) and not visually.
+- Browser tests need Playwright and Chromium (`uv pip install -e '.[browser]'`, then `.venv/bin/playwright install chromium`); `tests/test_slides_browser.py` skips itself without them. Chromium for arm64 works on this box.

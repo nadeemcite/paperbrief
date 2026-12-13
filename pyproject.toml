@@ -26,6 +26,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "pytest-cov>=5"]
+# Real-browser tests (tests/test_slides_browser.py); they skip themselves when this or Chromium is
+# missing. Install the browser once with: .venv/bin/playwright install chromium
+browser = ["playwright>=1.45"]
 
 [project.scripts]
 paperbrief = "paperbrief.cli:app"

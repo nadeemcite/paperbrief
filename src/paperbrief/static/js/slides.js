@@ -13,7 +13,7 @@
   var count = player.querySelector("[data-count]");
   var bar = player.querySelector("[data-progress]");
   var prevBtn = player.querySelector("[data-prev]");
-  var nextBtn = player.querySelector("[data-next].btn-primary, .player-bar [data-next]");
+  var nextBtn = player.querySelector(".player-bar [data-next]");
   var stage = player.querySelector("[data-stage]");
   var sections = Array.prototype.slice.call(player.querySelectorAll("[data-sec]"));
   var current = -1;
@@ -163,9 +163,19 @@
   function next() { go(current + 1); }
   function prev() { go(current - 1); }
 
+  // Without JavaScript the ids let #sN links jump down the page. With it they must go: the
+  // browser scrolls to any element whose id matches the fragment, and history.replaceState
+  // (see go) would drag the page away from the top of the player on every slide change.
+  slides.forEach(function (el) { el.removeAttribute("id"); });
+  player.setAttribute("data-instant", "");
   player.setAttribute("data-ready", "");
   var start = /^#s(\d+)$/.exec(window.location.hash);
   go(start ? parseInt(start[1], 10) - 1 : 0, false);
+  if (start) window.scrollTo(0, 0); // a shared #sN link scrolled the stacked page before we ran
+  // Two frames later the layout has settled; from here on slides cross-fade.
+  window.requestAnimationFrame(function () {
+    window.requestAnimationFrame(function () { player.removeAttribute("data-instant"); });
+  });
 
   player.addEventListener("click", function (e) {
     if (e.target.closest("[data-next]")) { next(); return; }

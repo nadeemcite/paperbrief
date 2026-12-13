@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -491,3 +492,66 @@ def test_sample_slides_are_made_for_papers_without_an_owner(settings, factory, d
     job = db.scalars(select(Job)).first()
     assert job.user_id is None and job.kind == "slides" and job.counts_toward_limit is False
     assert db.scalars(select(Artifact)).first() is None
+
+
+# ------------------------------------------------------------ stylesheet collisions (no browser)
+
+
+def _css_rules(css: str) -> list[tuple[list[str], str]]:
+    """(selectors, declarations) for every innermost rule, ignoring comments and @media wrappers."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    return [
+        ([s.strip() for s in sel.split(",")], body)
+        for sel, body in re.findall(r"([^{}@]+)\{([^{}]*)\}", css)
+    ]
+
+
+def test_landing_page_card_styles_cannot_leak_into_the_player():
+    # The first player shipped piled up because the landing hero's `.slide { position: absolute }`
+    # also matched the player's slides. Anything that targets the bare `.slide` class (or its
+    # `.slide-N` / `small` / `h3` helpers) must stay inside `.stack`, the hero's own wrapper.
+    css = (STATIC / "css" / "app.css").read_text()
+    hero_only = re.compile(r"^\.slide(?:-\d)?(?:\s+(?:small|h3))?$")
+    for selectors, body in _css_rules(css):
+        for sel in selectors:
+            if hero_only.match(sel):
+                assert not re.search(r"position:\s*(absolute|fixed)|\binset\s*:", body), sel
+                assert "transform" not in body or sel == ".slide", sel
+                assert "animation" not in body, sel
+    assert re.search(r"\.stack\s+\.slide\s*\{", css), "the hero cards should be scoped to .stack"
+
+
+def test_the_player_has_the_css_that_shows_one_slide_at_a_time():
+    css = (STATIC / "css" / "app.css").read_text()
+    rules: dict[str, str] = {}
+    for sels, body in _css_rules(css):
+        for sel in sels:
+            rules[sel] = rules.get(sel, "") + body
+    stage = rules[".player[data-ready] .stage"]
+    assert "display: grid" in stage
+    slide = rules[".player[data-ready] .slide"]
+    assert "grid-area: 1 / 1" in slide and "visibility: hidden" in slide and "opacity: 0" in slide
+    assert "visibility: visible" in rules[".player[data-ready] .slide.is-active"]
+    # a wide child can never stretch the page sideways
+    assert "minmax(0, 1fr)" in rules[".player"]
+
+
+def test_the_deck_page_loads_its_script_and_style_from_allowed_static_paths(
+    client, oauth, settings, factory
+):
+    pid = add_paper(client, oauth, settings, factory)
+    r = client.get(f"/papers/{pid}/slides")
+    page = Tags(r.text)
+    srcs = [a["src"] for t, a in page.tags if t == "script" and "src" in a]
+    sheets = [a["href"] for t, a in page.tags if t == "link" and a.get("rel") == "stylesheet"]
+    assert any(s.startswith("/static/js/slides.js") for s in srcs)
+    assert any(h.startswith("/static/css/app.css") for h in sheets)
+    # the URL changes when the files do, so an old cached copy is never served after a deploy
+    for ref in srcs + sheets:
+        if ref.startswith("/static/") and "?v=" in ref:
+            assert re.search(r"\?v=[\d.]+-[0-9a-f]{10}$", ref), ref
+    assert "script-src 'self'" in r.headers["content-security-policy"]
+    assert "style-src 'self'" in r.headers["content-security-policy"]
+    for path in [s.split("?")[0] for s in srcs + sheets]:
+        got = client.get(path)
+        assert got.status_code == 200 and len(got.content) > 100, path

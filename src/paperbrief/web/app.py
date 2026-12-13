@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import threading
 from contextlib import asynccontextmanager
@@ -45,6 +46,17 @@ def build_oauth(settings: Settings) -> OAuth:
         **GOOGLE,
     )
     return oauth
+
+
+def asset_version() -> str:
+    """The `?v=` on static URLs. It changes whenever any static file does, so a browser or CDN
+    holding an old copy (static files are cached for hours) fetches the new one after a deploy."""
+    root = PKG / "static"
+    digest = hashlib.sha256()
+    for f in sorted(p for p in root.rglob("*") if p.is_file()):
+        digest.update(f.relative_to(root).as_posix().encode())
+        digest.update(f.read_bytes())
+    return f"{__version__}-{digest.hexdigest()[:10]}"
 
 
 def create_app(
@@ -95,7 +107,7 @@ def create_app(
     app.state.session_factory = make_session_factory(engine)
     app.state.oauth = oauth or build_oauth(settings)
     templates = Jinja2Templates(directory=str(PKG / "templates"))
-    templates.env.globals["version"] = __version__
+    templates.env.globals["version"] = asset_version()
     app.state.templates = templates
 
     # Added last = outermost. Sessions must wrap everything that reads request.session.

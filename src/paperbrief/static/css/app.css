@@ -654,7 +654,8 @@ th {
   position: relative;
   height: 340px;
 }
-.slide {
+/* the landing hero's fanned cards; scoped to .stack so they never touch the player's .slide */
+.stack .slide {
   position: absolute;
   inset: 0;
   background: var(--surface);
@@ -666,25 +667,25 @@ th {
   flex-direction: column;
   gap: 10px;
 }
-.slide small {
+.stack .slide small {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--accent);
 }
-.slide h3 {
+.stack .slide h3 {
   margin: 0;
   font-size: 1.5rem;
 }
-.slide-1 {
+.stack .slide-1 {
   transform: rotate(-4deg) translate(-14px, 10px);
   opacity: 0.55;
 }
-.slide-2 {
+.stack .slide-2 {
   transform: rotate(3deg) translate(12px, 4px);
   opacity: 0.8;
 }
-.slide-3 {
+.stack .slide-3 {
   animation: float 6s ease-in-out infinite;
 }
 .quote {
@@ -1056,6 +1057,7 @@ html.js [data-reveal].in {
 
 .player {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a wide child must never widen the page */
   gap: 14px;
   margin: 8px 0 24px;
 }
@@ -1124,6 +1126,7 @@ html.js [data-reveal].in {
   max-width: 820px;
   margin: 0 auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-content: start;
 }
@@ -1368,9 +1371,11 @@ html:not(.js) .cmp-label {
 
 /* the player: one slide at a time once JavaScript is ready */
 .player[data-ready] .stage {
-  min-height: min(62vh, 560px);
-  aspect-ratio: 16 / 10;
+  /* sized to the window so the stage and the buttons below it fit together; a tall slide scrolls */
+  height: clamp(460px, calc(100vh - 280px), 720px);
+  height: clamp(460px, calc(100svh - 280px), 720px);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .player[data-ready] .slide {
   grid-area: 1 / 1;
@@ -1382,6 +1387,10 @@ html:not(.js) .cmp-label {
   transform: translateX(24px);
   transition: opacity var(--t-slow) var(--ease), transform var(--t-slow) var(--ease),
     visibility 0s linear var(--t-slow);
+}
+/* the first paint after the script runs: settle into one slide at once, no fade-out of the pile */
+.player[data-instant] .slide {
+  transition: none;
 }
 .player[data-ready][data-dir="back"] .slide {
   transform: translateX(-24px);
@@ -1430,6 +1439,12 @@ html:not(.js) .cmp-label {
   grid-template-columns: auto 1fr auto;
   gap: 12px;
   align-items: center;
+  /* always reachable, even when the stage is taller than the window */
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding: 10px 0 12px;
+  background: linear-gradient(to bottom, transparent, var(--bg) 28%);
 }
 .meter-wrap {
   display: grid;
@@ -1465,9 +1480,8 @@ html:not(.js) .player-bar {
 
 @media (max-width: 720px) {
   .player[data-ready] .stage {
-    aspect-ratio: auto;
-    min-height: 68vh;
-    max-height: 78vh;
+    height: clamp(340px, calc(100vh - 390px), 640px);
+    height: clamp(340px, calc(100svh - 390px), 640px);
   }
   .cmp {
     grid-template-columns: 1fr;
