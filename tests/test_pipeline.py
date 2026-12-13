@@ -303,7 +303,7 @@ def test_pipeline_skips_stages_already_done(pdf):
     done = {"extract", "language", "translate", "chunk", "outline"}
     ctx = core.Context(settings=make_settings(), llm=llm, pdf_path=pdf)
     core.run_pipeline(first, ctx, done)
-    assert {c["stage"] for c in llm.calls} == {"memory"}
+    assert {c["stage"] for c in llm.calls} == {"memory", "slides"}
 
 
 def test_state_survives_a_round_trip_through_json(pdf):

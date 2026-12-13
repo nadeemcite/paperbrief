@@ -86,7 +86,7 @@ def render(request: Request, name: str, status_code: int = 200, **context: Any):
         "csrf_token": csrf_token(request),
         "messages": messages,
         "settings": settings,
-        "contact_email": settings.contact_email,
+        "takedown_email": settings.takedown_email,
     }
     return request.app.state.templates.TemplateResponse(
         request, name, {**base, **context}, status_code=status_code

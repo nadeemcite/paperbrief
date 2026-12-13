@@ -1016,3 +1016,484 @@ html.js [data-reveal].in {
 .toc-l3 {
   padding-left: 36px;
 }
+
+/* =====================================================================================
+   Story slides: a calm stage, soft colour, one idea per slide. Matches the /styleguide.
+   Only transform and opacity animate. Without JavaScript every slide is simply listed.
+   ===================================================================================== */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.chip-ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.chip-bg {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.chip-demo {
+  background: var(--accent-soft);
+  color: var(--ink);
+  border: 1px dashed var(--accent);
+}
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.player {
+  display: grid;
+  gap: 14px;
+  margin: 8px 0 24px;
+}
+.player-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: center;
+  justify-content: space-between;
+}
+.player-back {
+  font-weight: 600;
+  text-decoration: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sec a {
+  display: block;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  text-decoration: none;
+  color: var(--ink-soft);
+  background: var(--surface-2);
+  transition: background-color var(--t-mid) var(--ease), color var(--t-mid) var(--ease);
+}
+.sec.is-seen a {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.sec.is-current a {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+
+.stage {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 6px);
+  box-shadow: var(--shadow-lift);
+  overflow: hidden;
+}
+.stage:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.slide {
+  padding: clamp(18px, 4vw, 44px);
+  border-bottom: 1px solid var(--line);
+}
+.slide:last-child {
+  border-bottom: 0;
+}
+.slide-inner {
+  max-width: 820px;
+  margin: 0 auto;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+.slide-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.slide-h {
+  font-family: var(--font-display);
+  font-size: clamp(1.45rem, 3.2vw, 2.2rem);
+  line-height: 1.15;
+  margin: 0;
+  text-wrap: balance;
+}
+.slide-title .slide-h {
+  font-size: clamp(1.8rem, 4.6vw, 3rem);
+}
+.slide-body {
+  font-size: clamp(1.02rem, 1.9vw, 1.25rem);
+  line-height: 1.55;
+  margin: 0;
+  max-width: 62ch;
+}
+.points {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 6px;
+  font-size: clamp(1rem, 1.8vw, 1.15rem);
+}
+.tips {
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--ink-soft);
+  display: grid;
+  gap: 4px;
+}
+.recap {
+  margin: 0;
+  padding-left: 1.3em;
+  display: grid;
+  gap: 8px;
+  font-size: 1.05rem;
+}
+.example {
+  background: var(--accent-soft);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+}
+.example p {
+  margin: 2px 0 0;
+}
+.example-tag {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* quote cards: the paper's own words, with a highlighter that sweeps in */
+.qcard {
+  margin: 0;
+  padding: 16px 18px;
+  background: var(--primary-soft);
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+}
+.qcard blockquote {
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  line-height: 1.5;
+}
+.qcard-big blockquote {
+  font-size: clamp(1.2rem, 2.6vw, 1.7rem);
+}
+.qcard figcaption {
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  display: grid;
+  gap: 2px;
+}
+.qclaim {
+  font-style: italic;
+}
+.hl {
+  background-image: linear-gradient(var(--accent-soft), var(--accent-soft));
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  padding: 0 2px;
+}
+
+/* the "Unsure" box: anything the paper does not clearly back up */
+.unsure {
+  border: 1px dashed var(--accent);
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  font-size: 0.9rem;
+}
+.unsure-h {
+  display: block;
+  margin-bottom: 4px;
+}
+.unsure ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+/* animated illustrations */
+.demo {
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  padding: 12px 14px 14px;
+  display: grid;
+  gap: 10px;
+}
+.demo-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.tokens {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  line-height: 2;
+}
+.tok {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  transition: background-color var(--t-mid) var(--ease), transform var(--t-mid) var(--ease);
+}
+.tok.is-hl {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+.flow {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.flow-step {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  opacity: 0.55;
+  transform: translateX(0);
+  transition: opacity var(--t-slow) var(--ease), transform var(--t-slow) var(--ease),
+    border-color var(--t-mid) var(--ease);
+}
+.flow-step p {
+  margin: 2px 0 0;
+  color: var(--ink-soft);
+  font-size: 0.93rem;
+}
+.flow-step.is-done {
+  opacity: 0.85;
+}
+.flow-step.is-on {
+  opacity: 1;
+  transform: translateX(6px);
+  border-color: var(--primary);
+}
+.flow-num {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 700;
+}
+.flow-step.is-on .flow-num {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+html:not(.js) .flow-step {
+  opacity: 1;
+}
+
+.cmp {
+  --split: 50%;
+  display: grid;
+  grid-template-columns: minmax(110px, var(--split)) minmax(110px, 1fr);
+  gap: 10px;
+  transition: grid-template-columns var(--t-fast) linear;
+}
+.cmp-pane {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+}
+.cmp-pane h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+.cmp-pane ul {
+  margin: 0;
+  padding-left: 1.1em;
+  display: grid;
+  gap: 4px;
+}
+.cmp-before {
+  border-top: 4px solid var(--error);
+}
+.cmp-after {
+  border-top: 4px solid var(--success);
+}
+.cmp-label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+.cmp-label input {
+  width: 100%;
+  accent-color: var(--primary);
+  min-height: 28px;
+}
+html:not(.js) .cmp-label {
+  display: none;
+}
+
+/* the player: one slide at a time once JavaScript is ready */
+.player[data-ready] .stage {
+  min-height: min(62vh, 560px);
+  aspect-ratio: 16 / 10;
+  display: grid;
+}
+.player[data-ready] .slide {
+  grid-area: 1 / 1;
+  border: 0;
+  overflow-y: auto;
+  align-content: center;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(24px);
+  transition: opacity var(--t-slow) var(--ease), transform var(--t-slow) var(--ease),
+    visibility 0s linear var(--t-slow);
+}
+.player[data-ready][data-dir="back"] .slide {
+  transform: translateX(-24px);
+}
+.player[data-ready] .slide.is-active {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+.player[data-ready] .slide.is-active .slide-inner > * {
+  animation: slide-rise var(--t-slow) var(--ease) both;
+}
+.player[data-ready] .slide.is-active .slide-inner > *:nth-child(2) {
+  animation-delay: 60ms;
+}
+.player[data-ready] .slide.is-active .slide-inner > *:nth-child(3) {
+  animation-delay: 120ms;
+}
+.player[data-ready] .slide.is-active .slide-inner > *:nth-child(n + 4) {
+  animation-delay: 180ms;
+}
+.player[data-ready] .slide.is-active .hl {
+  animation: highlight-sweep 1100ms var(--ease) 350ms both;
+}
+@keyframes slide-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes highlight-sweep {
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+.player-bar {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: center;
+}
+.meter-wrap {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+}
+.player-progress {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  appearance: none;
+  border: 0;
+  background: var(--surface-2);
+}
+.player-progress::-webkit-progress-bar {
+  background: var(--surface-2);
+}
+.player-progress::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--primary), #7c6cf0);
+  transition: width var(--t-mid) var(--ease);
+}
+.player-progress::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--primary), #7c6cf0);
+}
+.count {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+html:not(.js) .player-bar {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .player[data-ready] .stage {
+    aspect-ratio: auto;
+    min-height: 68vh;
+    max-height: 78vh;
+  }
+  .cmp {
+    grid-template-columns: 1fr;
+  }
+  .cmp-label {
+    display: none;
+  }
+  .sections {
+    display: none;
+  }
+  .player-bar {
+    grid-template-columns: 1fr 1fr;
+  }
+  .meter-wrap {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .player-bar .btn {
+    min-height: 46px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .player[data-ready] .slide.is-active .hl {
+    animation: none;
+  }
+}
+:root[data-motion="reduced"] .player[data-ready] .slide.is-active .hl {
+  animation: none;
+}

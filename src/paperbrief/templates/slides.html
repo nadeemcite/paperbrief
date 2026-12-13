@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% set part_names = {'problem': 'The problem', 'background': 'Why it matters', 'before': 'Before this paper', 'story': "The paper's story", 'technique': 'The technique'} %}
+{% set arc = ['problem', 'background', 'before', 'story', 'technique'] %}
+{% set slides = deck.slides %}
+{% set total = slides|length %}
+{% block title %}Story slides · {{ paper.title }} · Paperbrief{% endblock %}
+
+{% macro status_chip(s) -%}
+  {%- if s.status == 'grounded' -%}<span class="chip chip-ok" data-role="status-chip">✓ Checked against the paper</span>
+  {%- elif s.status == 'background' -%}<span class="chip chip-bg" data-role="status-chip">Background · general knowledge</span>
+  {%- elif s.status == 'ungrounded' -%}<span class="chip chip-warm" data-role="status-chip">Not backed by a quote</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro quote_card(q, big) -%}
+  <figure class="qcard{% if big %} qcard-big{% endif %}">
+    <blockquote><span class="hl">“{{ q.text }}”</span></blockquote>
+    <figcaption>
+      From the paper · page {{ q.page }}{% if q.translated %} · <span class="chip chip-warm">translated</span>{% endif %}
+      {% if q.claim %}<span class="qclaim">Backs up: {{ q.claim }}</span>{% endif %}
+    </figcaption>
+  </figure>
+{%- endmacro %}
+
+{% macro unsure_box(s) -%}
+  {% if s.unsure %}
+  <aside class="unsure" aria-label="Unsure">
+    <b class="unsure-h"><span aria-hidden="true">❓</span> Unsure</b>
+    <ul>{% for u in s.unsure %}<li>{{ u }}</li>{% endfor %}</ul>
+  </aside>
+  {% endif %}
+{%- endmacro %}
+
+{% block content %}
+<div class="player" data-player data-total="{{ total }}" role="region" aria-roledescription="carousel" aria-label="Story slides for {{ paper.title }}">
+  <div class="player-top">
+    <a class="player-back" href="/papers/{{ paper.id }}">← {{ paper.title }}</a>
+    <ol class="sections" aria-label="Story parts">
+      {% for key in arc %}<li class="sec" data-sec="{{ key }}"><a href="#s{{ slides|selectattr('part', 'equalto', key)|map(attribute='id')|first|default(1) }}" data-goto>{{ part_names[key] }}</a></li>{% endfor %}
+    </ol>
+  </div>
+
+  <div class="stage" data-stage tabindex="0" aria-label="Slide area. Use the arrow keys to move.">
+    {% for s in slides %}
+    <section class="slide slide-{{ s.kind }}" id="s{{ s.id }}" data-slide data-index="{{ loop.index0 }}" data-kind="{{ s.kind }}" data-status="{{ s.status }}" data-part="{{ s.part or '' }}" aria-roledescription="slide" aria-label="Slide {{ loop.index }} of {{ total }}: {{ s.heading }}">
+      <div class="slide-inner">
+        {% if s.kind == 'title' %}
+          <p class="eyebrow">Story slides</p>
+          <h1 class="slide-h">{{ s.heading }}</h1>
+          {% if s.body %}<p class="lead">{{ s.body }}</p>{% endif %}
+          <ul class="tips">
+            <li><b>Move</b> with the arrow keys, the buttons below, or by swiping.</li>
+            <li><b>Illustrations</b> are made-up examples to help you see the idea.</li>
+            <li><b>Quotes</b> are copied word for word from the paper.</li>
+          </ul>
+          {% if deck.translated %}<p class="notice">This paper was translated into English. Quotes are marked <span class="chip chip-warm">translated</span>; check the original for exact wording.</p>{% endif %}
+          <p><button type="button" class="btn btn-primary btn-lg" data-next>Start the story →</button></p>
+
+        {% elif s.kind == 'recap' %}
+          <p class="eyebrow">Recap</p>
+          <h2 class="slide-h">{{ s.heading }}</h2>
+          <ol class="recap">{% for b in s.bullets %}<li>{{ b }}</li>{% endfor %}</ol>
+          {% set g = deck.grounding or {} %}
+          <p class="small muted" data-role="grounding">{{ g.grounded or 0 }} of {{ g.content_slides or 0 }} slides are backed by quotes from the paper;
+            {{ g.background or 0 }} give general background{% if g.ungrounded %}; {{ g.ungrounded }} could not be backed by a quote and say so{% endif %}.</p>
+          <p><a class="btn" href="/papers/{{ paper.id }}">Back to the paper</a> <button type="button" class="btn btn-ghost" data-restart>Watch again</button></p>
+
+        {% else %}
+          <div class="slide-meta">
+            <span class="chip">{{ part_names.get(s.part, '') }}</span>
+            {{ status_chip(s) }}
+          </div>
+          <h2 class="slide-h">{{ s.heading }}</h2>
+          {% if s.body %}<p class="slide-body">{{ s.body }}</p>{% endif %}
+
+          {% if s.kind == 'text' %}
+            {% if s.bullets %}<ul class="points">{% for b in s.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
+            {% if s.example %}<div class="example"><span class="example-tag">Think of it like this</span><p>{{ s.example }}</p></div>{% endif %}
+            {% for q in s.quotes %}{{ quote_card(q, false) }}{% endfor %}
+
+          {% elif s.kind == 'steps' %}
+            <div class="demo" data-demo data-demo-kind="steps">
+              <div class="demo-head"><span class="chip chip-demo">Illustration</span>
+                <button type="button" class="btn btn-sm btn-ghost" data-demo-toggle aria-pressed="true" aria-label="Pause the animation">⏸ Pause</button>
+                <button type="button" class="btn btn-sm btn-ghost" data-demo-restart aria-label="Replay the animation">↺ Replay</button>
+              </div>
+              {% if s.tokens %}<p class="tokens" aria-label="Example">{% for t in s.tokens %}<span class="tok" data-tok="{{ loop.index0 }}">{{ t }}</span> {% endfor %}</p>{% endif %}
+              <ol class="flow">
+                {% for st in s.steps %}
+                <li class="flow-step" data-step="{{ loop.index0 }}" data-hl="{{ st.highlight|join(' ') }}">
+                  <span class="flow-num" aria-hidden="true">{{ loop.index }}</span>
+                  <div><b>{{ st.label }}</b>{% if st.detail %}<p>{{ st.detail }}</p>{% endif %}</div>
+                </li>
+                {% endfor %}
+              </ol>
+            </div>
+            {% if s.example %}<div class="example"><span class="example-tag">Think of it like this</span><p>{{ s.example }}</p></div>{% endif %}
+            {% for q in s.quotes %}{{ quote_card(q, false) }}{% endfor %}
+
+          {% elif s.kind == 'compare' %}
+            <div class="demo compare" data-demo data-demo-kind="compare">
+              <div class="demo-head"><span class="chip chip-demo">Illustration</span>
+                <button type="button" class="btn btn-sm btn-ghost" data-demo-toggle aria-pressed="true" aria-label="Pause the animation">⏸ Pause</button>
+              </div>
+              <div class="cmp" data-cmp>
+                <div class="cmp-pane cmp-before"><h3>{{ s.before.label or 'Before' }}</h3><ul>{% for p in s.before.points %}<li>{{ p }}</li>{% endfor %}</ul></div>
+                <div class="cmp-pane cmp-after"><h3>{{ s.after.label or 'After' }}</h3><ul>{% for p in s.after.points %}<li>{{ p }}</li>{% endfor %}</ul></div>
+              </div>
+              <label class="cmp-label">Slide to compare
+                <input type="range" min="0" max="100" value="50" step="1" data-cmp-range aria-label="Compare the two ways: slide left or right">
+              </label>
+            </div>
+            {% for q in s.quotes %}{{ quote_card(q, false) }}{% endfor %}
+
+          {% elif s.kind == 'quote' %}
+            {% for q in s.quotes %}{{ quote_card(q, loop.first) }}{% endfor %}
+          {% endif %}
+
+          {{ unsure_box(s) }}
+        {% endif %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+
+  <div class="player-bar">
+    <button type="button" class="btn" data-prev aria-label="Previous slide">← Back</button>
+    <div class="meter-wrap">
+      <progress class="player-progress" max="{{ total }}" value="1" data-progress aria-label="Slides seen">1 of {{ total }}</progress>
+      <span class="count" data-count>1 / {{ total }}</span>
+    </div>
+    <button type="button" class="btn btn-primary" data-next aria-label="Next slide">Next →</button>
+  </div>
+  <p class="sr-only" role="status" aria-live="polite" data-live></p>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/js/slides.js?v={{ version }}" defer></script>{% endblock %}

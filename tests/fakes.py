@@ -239,4 +239,93 @@ class FakeLLM:
                     }
                 )
             return json.dumps({"concepts": concepts, "relations": relations})
+        if stage == "slides":
+            return self._slides(system, user)
         return "{}"
+
+    def _slides(self, system: str, user: str) -> str:
+        """Slides for the part named in the prompt. Claims copy sentences from the prompt text."""
+        if system.startswith("Some quotes"):
+            return json.dumps({"fixed": []})
+        part = re.search(r"Write the slides for part: .*?\((\w+)\)", user).group(1)  # type: ignore[union-attr]
+        text = user.split("The paper's text:", 1)[-1]
+        sents = _sentences(text) or ["Gentle Tuning adjusts only a tiny set of parameters."]
+        pick = lambda i: self._quote(sents[i % len(sents)])  # noqa: E731
+        has_q1 = "[Q1]" in user
+
+        def claim(i: int, *, by_id: bool = False) -> dict:
+            if by_id and has_q1:
+                return {"text": f"The paper says something about {part}.", "quote_id": 1}
+            return {"text": f"The paper makes point {i} about {part}.", "quote": pick(i), "page": 1}
+
+        slides: list[dict] = [
+            {
+                "kind": "text",
+                "heading": f"{part.capitalize()}: the big idea",
+                "body": f"A short, plain explanation for the {part} part.",
+                "bullets": ["First point", "Second point"],
+                "example": "Think of packing a suitcase for a short trip.",
+                "claims": [claim(0, by_id=True)],
+            },
+            {
+                "kind": "text",
+                "heading": f"{part.capitalize()}: general background",
+                "body": "Something a newcomer should know first.",
+                "background": part == "background",
+                "claims": [] if part == "background" else [claim(1)],
+                "unsure": ["Not sure which year this started."] if part == "problem" else [],
+            },
+        ]
+        if part == "before":
+            slides.append(
+                {
+                    "kind": "compare",
+                    "heading": "The old way and the wish",
+                    "body": "Full tuning against what people wanted.",
+                    "before": {"label": "Old way", "points": ["Needs lots of memory"]},
+                    "after": {"label": "Wish", "points": ["Small and cheap"]},
+                    "claims": [claim(2)],
+                }
+            )
+        if part == "story":
+            slides.append(
+                {
+                    "kind": "quote",
+                    "heading": "The key sentence",
+                    "body": "This is the sentence the whole paper rests on.",
+                    "claims": [claim(3)],
+                }
+            )
+        if part == "technique":
+            slides.extend(
+                [
+                    {
+                        "kind": "steps",
+                        "heading": "How Gentle Tuning works",
+                        "body": "Three steps.",
+                        "tokens": ["freeze", "the", "network"],
+                        "steps": [
+                            {"label": "Freeze", "detail": "Keep the weights.", "highlight": [0]},
+                            {"label": "Add", "detail": "Small adapter matrices.", "highlight": [2]},
+                            {"label": "Merge", "detail": "Fold them back in.", "highlight": [0, 2]},
+                        ],
+                        "claims": [claim(2)],
+                    },
+                    {
+                        "kind": "compare",
+                        "heading": "Without and with adapters",
+                        "body": "What changes.",
+                        "before": {"label": "Without", "points": ["Train everything"]},
+                        "after": {"label": "With", "points": ["Train the adapters only"]},
+                        "claims": [claim(3)],
+                    },
+                    {
+                        "kind": "quote",
+                        "heading": "The result",
+                        "body": "Why it matters.",
+                        "claims": [claim(1)],
+                    },
+                    {"kind": "text", "heading": "Takeaway", "body": "Adapt cheaply.", "claims": []},
+                ]
+            )
+        return json.dumps({"slides": slides})

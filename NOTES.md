@@ -63,9 +63,19 @@ paperbrief process-samples                   # queue and run the 3 samples
 
 Known limits: a hostile PDF is bounded by page and size caps only (no per-page time limit); captions are not translated; a dry run on a non-English paper outlines the original text.
 
+## Phase 3: explainer slides
+
+- `slides` is the seventh pipeline stage (after `memory`). The model returns JSON only, one call per story part (glm-5.4, `max_tokens` x2 = 32000). Jinja renders every slide on the server, so all paper-derived text is escaped. No JSON or HTML from the model is ever put in a script tag.
+- Deck shape: title, then problem, background, before, story, technique (in that order, enforced by code), then a recap. Kinds: text, steps (animated flow with optional highlighted example words), compare (draggable before/after), quote card (highlighter sweep), title, recap. Demos are labelled "Illustration".
+- Grounding: a claim points at a memory quote by number or carries a new quote that must pass the verbatim gate (G1) with at most one repair call. Quotes that fail are not kept; the claim goes to the slide's "Unsure" box. Slides of general knowledge are labelled "Background". A slide with no verified quote is marked ungrounded and says so. The grounding report is stored as the artifact's `gate_result` and shown on the recap. `paperbrief check` also re-checks slide quotes.
+- Player (`static/js/slides.js`): arrows, PageUp/PageDown, Space, Home/End, swipe, buttons, `#sN` deep links, five-part progress strip, ARIA live announcements. It only toggles classes and data attributes and sets CSS variables through the CSSOM, so the CSP stays strict. Without JavaScript all slides are listed on one page. Demos pause when reduced motion is on.
+- Resume: a slides failure after `memory` is done requeues the job and runs only the slides (3 attempts). After that the paper stays ready (never marked failed, no refund) and the owner can press "Make the slides" on the paper page. `Worker.enqueue_missing_slides()` runs at start-up and from `process-samples` and queues a slides-only job for every ready paper without slides (gives up after 2 failed jobs, unless the owner asks).
+- `/me/status` shows the new step "Make the story slides" for the signed-in person's own jobs only. Slides are visible only through the owner's library link (404 for anyone else).
+- Takedown email: `TAKEDOWN_EMAIL` (default `paperbrief@devnadeem.com`), defined once in `config.py`, shown on /terms and /privacy.
+
 ## Open points
 
-- Takedown contact shows a visible placeholder until `PAPERBRIEF_CONTACT_EMAIL` is set.
+- No visual browser check of the slide player was possible on this box; it is covered by tests of structure, CSP and escaping, and the real sample decks were rendered and parsed for inline styles and handlers.
 - Google OAuth: origin and redirect URI whitelist and "In production" consent screen are unverified until the first real sign-in.
 - Embedding model and dimension for RAG are decided in Phase 5 evals.
 - `HEAD` requests return 405.

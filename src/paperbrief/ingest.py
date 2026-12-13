@@ -32,6 +32,7 @@ __all__ = [
     "IngestError",
     "STEP_LABELS",
     "job_view",
+    "queue_slides",
     "submit_link",
     "submit_upload",
 ]
@@ -44,6 +45,7 @@ STEP_LABELS: tuple[tuple[str, str], ...] = (
     ("chunk", "Split into sections"),
     ("outline", "Plan the story"),
     ("memory", "Build the concept map"),
+    ("slides", "Make the story slides"),
 )
 
 
@@ -264,6 +266,40 @@ def submit_link(
     return job
 
 
+# ------------------------------------------------------------------------- slides jobs
+
+
+def queue_slides(session: Session, paper: Paper, *, force: bool = False) -> Job | None:
+    """Queue a slides-only job for a finished paper, or return None if none is needed.
+
+    Every earlier stage is marked done, so only the slides are made. Nothing is queued when the
+    paper is not ready, already has slides, or already has a job waiting or running. Without
+    `force`, a paper whose slides failed twice is left alone (a person can ask again).
+    """
+    from paperbrief import store
+    from paperbrief.pipeline import core
+
+    if paper.extract_status != "ready" or store.slides_artifact(session, paper.id) is not None:
+        return None
+    jobs = list(session.scalars(select(Job).where(Job.paper_id == paper.id)))
+    if any(j.status in ("queued", "running") for j in jobs):
+        return None
+    failed = sum(1 for j in jobs if j.status == "failed" and "memory" in (j.stages_done or []))
+    if failed >= 2 and not force:
+        return None
+    job = Job(
+        user_id=paper.owner_user_id,
+        paper_id=paper.id,
+        kind="slides",
+        status="queued",
+        counts_toward_limit=False,
+        stages_done=[s for s in core.STAGES if s != "slides"],
+    )
+    session.add(job)
+    session.flush()
+    return job
+
+
 # ------------------------------------------------------------------------- progress view
 
 
@@ -302,4 +338,6 @@ def job_view(job: Job, paper: Paper | None, source_kind: str | None = None) -> d
         "tokens": int(totals.get("prompt_tokens", 0)) + int(totals.get("completion_tokens", 0)),
         "seconds": totals.get("seconds"),
         "active": job.status in ("queued", "running"),
+        "slides_ready": "slides" in done,
+        "slides_failed": job.status == "failed" and "memory" in done and "slides" not in done,
     }

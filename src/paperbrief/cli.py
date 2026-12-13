@@ -75,6 +75,8 @@ def _save_outputs(folder: Path, state: core.PaperState, stages_done: list[str], 
     _write_json(folder / "progress.json", {**meta, "stages_done": stages_done})
     if state.outline is not None:
         _write_json(folder / "outline.json", state.outline)
+    if state.slides is not None:
+        _write_json(folder / "slides.json", state.slides)
     mem = state.memory
     if "memory" in stages_done:
         _write_json(
@@ -230,17 +232,19 @@ def process_samples() -> None:
     w = Worker(settings, factory)
     w.recover()
     console.print(f"queued {w.enqueue_samples()} sample job(s)")
+    console.print(f"queued {w.enqueue_missing_slides()} slide job(s)")
     started = time.monotonic()
     console.print(f"processed {w.run_until_empty()} job(s) in {time.monotonic() - started:.0f}s")
     with session_scope(factory) as db:
         for job, title in db.execute(
             select(Job, Paper.title)
             .join(Paper, Paper.id == Job.paper_id)
-            .where(Job.kind == "sample")
+            .where(Job.user_id.is_(None))
+            .order_by(Job.id)
         ):
             u = job.usage or {}
             console.print(
-                f"#{job.id} {job.status} {title[:50]!r}: {u.get('calls', 0)} calls, "
+                f"#{job.id} {job.kind} {job.status} {title[:50]!r}: {u.get('calls', 0)} calls, "
                 f"{int(u.get('prompt_tokens', 0)) + int(u.get('completion_tokens', 0)):,} tokens, "
                 f"{u.get('wall_seconds', u.get('seconds'))}s {job.error or ''}"
             )

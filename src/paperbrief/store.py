@@ -16,6 +16,7 @@ from paperbrief.models import (
     Concept,
     ConceptQuoteLink,
     ConceptRelation,
+    Job,
     Paper,
     PaperCaption,
     PaperChunk,
@@ -25,6 +26,7 @@ from paperbrief.models import (
     RelationQuoteLink,
 )
 from paperbrief.pipeline import chunk as chunking
+from paperbrief.pipeline import memory as memory_mod
 from paperbrief.pipeline.core import PaperState
 from paperbrief.pipeline.memory import QuoteRef, name_key
 from paperbrief.pipeline.pdfx import Caption, Heading, is_reference_heading
@@ -128,6 +130,14 @@ def save_stage(
         _upsert_artifact(session, pid, "outline", state.outline or {})
     elif stage == "memory":
         _save_memory(session, paper, state)
+    elif stage == "slides" and state.slides is not None:
+        _upsert_artifact(
+            session,
+            pid,
+            "slides",
+            state.slides,
+            gate=state.slides.get("grounding"),
+        )
 
 
 def _chunk_spans(session: Session, pid: int) -> list[tuple[int, int, int, int]]:
@@ -269,7 +279,86 @@ def load_state(session: Session, paper: Paper) -> PaperState:
     )
     if art is not None and art.content:
         state.outline = art.content
+    state.memory = load_memory(session, pid)
     return state
+
+
+def load_memory(session: Session, pid: int) -> memory_mod.Memory:
+    """The saved concepts and relations with their verified quotes, as the pipeline sees them."""
+    spans = {q.id: q for q in session.scalars(select(QuoteSpan).where(QuoteSpan.paper_id == pid))}
+
+    def ref(span_id: int | None) -> QuoteRef | None:
+        q = spans.get(span_id) if span_id is not None else None
+        return QuoteRef(q.page_no, q.char_start or 0, q.char_end or 0, q.text) if q else None
+
+    first: dict[int, int] = {}
+    for link in session.scalars(
+        select(ConceptQuoteLink)
+        .join(Concept, Concept.id == ConceptQuoteLink.concept_id)
+        .where(Concept.paper_id == pid)
+        .order_by(ConceptQuoteLink.id)
+    ):
+        first.setdefault(link.concept_id, link.quote_span_id)
+    mem = memory_mod.Memory()
+    names: dict[int, str] = {}
+    for c in session.scalars(select(Concept).where(Concept.paper_id == pid).order_by(Concept.id)):
+        names[c.id] = c.name
+        quote = ref(first.get(c.id))
+        if quote:
+            mem.concepts.append(
+                memory_mod.ConceptItem(
+                    c.name,
+                    c.kind,
+                    c.definition or "",
+                    c.importance or 3,
+                    list(c.aliases or []),
+                    quote,
+                )
+            )
+    rel_first: dict[int, int] = {}
+    for rl in session.scalars(
+        select(RelationQuoteLink)
+        .join(ConceptRelation, ConceptRelation.id == RelationQuoteLink.relation_id)
+        .where(ConceptRelation.paper_id == pid)
+        .order_by(RelationQuoteLink.id)
+    ):
+        rel_first.setdefault(rl.relation_id, rl.quote_span_id)
+    for r in session.scalars(
+        select(ConceptRelation).where(ConceptRelation.paper_id == pid).order_by(ConceptRelation.id)
+    ):
+        quote = ref(rel_first.get(r.id))
+        if quote and r.source_id in names and r.target_id in names:
+            mem.relations.append(
+                memory_mod.RelationItem(
+                    names[r.source_id], names[r.target_id], r.relation, r.description or "", quote
+                )
+            )
+    return mem
+
+
+def slides_artifact(session: Session, paper_id: int) -> Artifact | None:
+    return session.scalar(
+        select(Artifact).where(
+            Artifact.paper_id == paper_id, Artifact.kind == "slides", Artifact.language == "en"
+        )
+    )
+
+
+def slides_state(session: Session, paper: Paper) -> dict:
+    """What the paper page needs to know about its slides: ready, being made, or failed."""
+    art = slides_artifact(session, paper.id)
+    if art is not None and art.content:
+        grounding = (art.gate_result or {}).get("slides", 0)
+        return {"state": "ready", "count": len(art.content.get("slides", [])) or grounding}
+    if paper.extract_status != "ready":
+        return {"state": "waiting", "count": 0}
+    last = session.scalar(
+        select(Job).where(Job.paper_id == paper.id).order_by(Job.id.desc()).limit(1)
+    )
+    if last is not None and last.status in ("queued", "running"):
+        return {"state": "making", "count": 0}
+    failed = last is not None and last.status == "failed"
+    return {"state": "failed" if failed else "missing", "count": 0}
 
 
 def paper_view(session: Session, paper: Paper) -> dict:

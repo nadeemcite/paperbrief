@@ -8,6 +8,7 @@ Stages, in order:
   chunk     page-bounded chunks with their section
   outline   one model call: the five-part story arc
   memory    concepts, definitions, relations, and verified quote spans
+  slides    the explainer slides: five story parts in arc order, each claim with a verified quote
 
 `--dry-run` runs extract, language and outline only, with at most one model call (gate G11).
 """
@@ -23,11 +24,11 @@ from typing import Any
 
 from paperbrief.config import Settings
 from paperbrief.pipeline import chunk as chunking
-from paperbrief.pipeline import lang, memory, outline, pdfx, translate
-from paperbrief.pipeline.llm import LLM
+from paperbrief.pipeline import lang, memory, outline, pdfx, slides, translate
+from paperbrief.pipeline.llm import LLM, ModelOutputError
 from paperbrief.pipeline.pdfx import Caption, Heading
 
-STAGES = ("extract", "language", "translate", "chunk", "outline", "memory")
+STAGES = ("extract", "language", "translate", "chunk", "outline", "memory", "slides")
 DRY_STAGES = ("extract", "language", "outline")
 
 
@@ -44,6 +45,7 @@ class PaperState:
     chunks: list[chunking.Chunk] = field(default_factory=list)
     outline: dict[str, Any] | None = None
     memory: memory.Memory = field(default_factory=memory.Memory)
+    slides: dict[str, Any] | None = None
 
     @property
     def translated(self) -> bool:
@@ -139,6 +141,21 @@ def _memory(state: PaperState, ctx: Context) -> None:
     )
 
 
+def _slides(state: PaperState, ctx: Context) -> None:
+    if not state.outline:
+        raise ModelOutputError("The outline is missing, so slides cannot be made yet.")
+    state.slides = slides.build_slides(
+        state.outline,
+        state.gen_pages,
+        state.memory,
+        _need_llm(ctx),
+        ctx.settings.model_slides,
+        translated=state.translated,
+        workers=ctx.settings.llm_concurrency,
+        max_tokens=ctx.settings.max_tokens * 2,
+    )
+
+
 RUNNERS: dict[str, Callable[[PaperState, Context], None]] = {
     "extract": _extract,
     "language": _language,
@@ -146,6 +163,7 @@ RUNNERS: dict[str, Callable[[PaperState, Context], None]] = {
     "chunk": _chunk,
     "outline": _outline,
     "memory": _memory,
+    "slides": _slides,
 }
 
 
@@ -190,6 +208,7 @@ def state_to_dict(state: PaperState) -> dict[str, Any]:
             "relations": [dataclasses.asdict(r) for r in state.memory.relations],
             "gate": state.memory.gate.to_dict(),
         },
+        "slides": state.slides,
     }
 
 
@@ -207,6 +226,7 @@ def state_from_dict(data: dict[str, Any]) -> PaperState:
         gen_headings=[Heading(**h) for h in data.get("gen_headings", [])],
         chunks=[chunking.Chunk(**c) for c in data.get("chunks", [])],
         outline=data.get("outline"),
+        slides=data.get("slides"),
         memory=memory.Memory(
             concepts=[
                 memory.ConceptItem(**{**c, "quote": memory.QuoteRef(**c["quote"])})

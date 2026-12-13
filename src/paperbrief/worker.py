@@ -116,6 +116,20 @@ class Worker:
             self.wake.set()
         return n
 
+    def enqueue_missing_slides(self, *, force_paper: int | None = None) -> int:
+        """Queue a slides-only job for each finished paper that has no slides yet."""
+        n = 0
+        with session_scope(self.factory) as db:
+            papers = select(Paper).where(Paper.extract_status == "ready")
+            if force_paper is not None:
+                papers = papers.where(Paper.id == force_paper)
+            for paper in list(db.scalars(papers)):
+                if ingest.queue_slides(db, paper, force=force_paper is not None):
+                    n += 1
+        if n:
+            self.wake.set()
+        return n
+
     def claim(self) -> int | None:
         with session_scope(self.factory) as db:
             job = db.scalar(
@@ -149,6 +163,10 @@ class Worker:
 
     def run_forever(self, stop: threading.Event) -> None:
         self.recover()
+        try:
+            self.enqueue_missing_slides()
+        except Exception:  # never stop the worker over a housekeeping step
+            log.error("could not queue missing slides")
         while not stop.is_set():
             try:
                 if not self.run_once():
@@ -177,7 +195,34 @@ class Worker:
                 message = self._message(exc)
                 if message == GENERIC_FAILURE:
                     log.error("job %s failed (%s)", job_id, type(exc).__name__)
+                if job is not None and self._slides_only_failure(db, job, paper, message):
+                    return
                 self._fail(db, job, message, paper=paper, source=source)  # type: ignore[arg-type]
+
+    @staticmethod
+    def _slides_only_failure(db: Session, job: Job, paper: Paper | None, message: str) -> bool:
+        """The paper is fully read and only its slides failed: keep the paper, and try again.
+
+        The job goes back in the queue and resumes at the slides stage (nothing earlier is
+        repeated). After MAX_ATTEMPTS the job is marked failed, the paper stays usable, and the
+        slides can be asked for again from the paper page. No allowance is returned, because the
+        paper itself was processed.
+        """
+        if paper is None or "memory" not in (job.stages_done or []):
+            return False
+        if job.stage != "slides" and job.kind != "slides":
+            return False
+        paper.extract_status = "ready"
+        if job.attempts < MAX_ATTEMPTS:
+            job.status = "queued"
+            job.error = None
+        else:
+            job.status = "failed"
+            job.finished_at = _now()
+            job.error = (message + " Your paper is ready. You can ask for the slides again.")[:500]
+        job.stage = None
+        db.commit()
+        return True
 
     @staticmethod
     def _message(exc: Exception) -> str:
@@ -190,7 +235,8 @@ class Worker:
         path = ingest.pdf_path(self.settings, paper.id)
         is_sample = paper.is_sample
         started = datetime.now(UTC)
-        paper.extract_status = "processing"
+        if "memory" not in done:  # a slides-only job leaves a finished paper readable
+            paper.extract_status = "processing"
         db.commit()
 
         if "extract" not in done and "fetch" not in done and self._needs_fetch(job, source):

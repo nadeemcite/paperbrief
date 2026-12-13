@@ -68,6 +68,7 @@ def create_app(
             try:
                 worker.recover()
                 worker.enqueue_samples()
+                worker.enqueue_missing_slides()
             except Exception:
                 logging.getLogger("paperbrief").error("worker start-up check failed")
             thread = threading.Thread(

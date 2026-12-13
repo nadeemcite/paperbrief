@@ -82,15 +82,37 @@ def test_terms_and_privacy_wording(client):
     assert "repeatedly" in terms
     assert "no public share links" in terms.lower() or "no public share links" in privacy.lower()
     assert "Only you" in privacy
-    # No contact configured: a visible placeholder, never a made-up address.
-    assert "[takedown contact address to be added]" in terms
-    assert "@" not in re.sub(r"<[^>]+>", "", terms)
+    # The takedown address comes from settings (see test_takedown_email_*), never a placeholder.
+    assert "[takedown contact address to be added]" not in terms
+    assert "mailto:" in terms and "mailto:" in privacy
 
 
-def test_contact_email_shown_when_configured(engine, oauth):
-    app = create_app(make_settings(PAPERBRIEF_CONTACT_EMAIL="takedown@example.org"), engine, oauth)
-    html = new_client(app).get("/terms").text
-    assert "mailto:takedown@example.org" in html
+def test_takedown_email_comes_from_the_environment_setting(engine, oauth):
+    app = create_app(make_settings(TAKEDOWN_EMAIL="takedown@example.org"), engine, oauth)
+    for path in ("/terms", "/privacy"):
+        html = new_client(app).get(path).text
+        assert "mailto:takedown@example.org" in html
+        assert "paperbrief@devnadeem.com" not in html
+
+
+def test_takedown_email_default_is_set_once_in_config(engine, oauth, monkeypatch):
+    monkeypatch.delenv("TAKEDOWN_EMAIL", raising=False)
+    settings = make_settings()
+    assert settings.takedown_email == "paperbrief@devnadeem.com"
+    html = new_client(create_app(settings, engine, oauth)).get("/terms").text
+    assert "mailto:paperbrief@devnadeem.com" in html
+    # The address is written in exactly one source file, so changing the env is enough.
+    import pathlib
+
+    src = pathlib.Path(__file__).resolve().parents[1] / "src"
+    hits = [
+        str(p)
+        for p in src.rglob("*")
+        if p.is_file()
+        and p.suffix in (".py", ".html", ".js")
+        and "paperbrief@devnadeem.com" in p.read_text()
+    ]
+    assert [pathlib.Path(h).name for h in hits] == ["config.py"]
 
 
 def test_styleguide_shows_design_and_reduced_motion(client):

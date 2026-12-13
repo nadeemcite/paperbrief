@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Story slides · {{ paper.title }} · Paperbrief{% endblock %}
+{% block content %}
+<p><a href="/papers/{{ paper.id }}">← {{ paper.title }}</a></p>
+<div class="card prose">
+  <h1>Story slides</h1>
+  {% if slides.state == 'making' %}
+  <p class="lead">The slides for this paper are being made.</p>
+  <p class="muted">It usually takes a few minutes. Follow it on <a href="/me/status">My status</a>; the slides appear here when they are ready.</p>
+  {% elif slides.state == 'waiting' %}
+  <p class="lead">This paper is still being read.</p>
+  <p class="muted">The slides start as soon as it is ready. Follow it on <a href="/me/status">My status</a>.</p>
+  {% else %}
+  <p class="lead">The slides are not ready yet.</p>
+  <p class="muted">Your paper is ready; only the slides did not finish.
+    {% if paper.owner_user_id == user.id %}You can ask for them again.{% else %}They are retried by the service automatically.{% endif %}</p>
+  {% if paper.owner_user_id == user.id %}
+  <form method="post" action="/papers/{{ paper.id }}/slides/retry">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn btn-primary" type="submit">Make the slides again</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

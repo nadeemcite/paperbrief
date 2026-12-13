@@ -249,8 +249,57 @@ def paper_page(
         item=item,
         paper=paper,
         view=view,
+        slides=store.slides_state(db, paper),
         collections=library.list_collections(db, user),
     )
+
+
+@router.get("/papers/{paper_id}/slides")
+def paper_slides(
+    paper_id: int,
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    found = library.get_paper(db, user, paper_id)
+    if found is None:
+        raise HTTPException(status_code=404)
+    _item, paper = found
+    art = store.slides_artifact(db, paper.id)
+    if art is None or not art.content:
+        return render(
+            request,
+            "slides_wait.html",
+            user=user,
+            paper=paper,
+            slides=store.slides_state(db, paper),
+        )
+    return render(request, "slides.html", user=user, paper=paper, deck=art.content)
+
+
+@router.post("/papers/{paper_id}/slides/retry", dependencies=csrf)
+def paper_slides_retry(
+    paper_id: int,
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    found = library.get_paper(db, user, paper_id)
+    if found is None:
+        raise HTTPException(status_code=404)
+    _item, paper = found
+    if paper.owner_user_id != user.id:  # sample slides are made by the service itself
+        flash(request, "Only the person who added a paper can ask for its slides again.", "error")
+        return redirect(f"/papers/{paper_id}")
+    job = ingest.queue_slides(db, paper, force=True)
+    if job is None:
+        flash(request, "The slides are already made, or are being made now.", "info")
+    else:
+        flash(request, "We are making the slides. Follow them on My status.", "success")
+        wake = getattr(request.app.state, "worker_wake", None)
+        if wake is not None:
+            wake.set()
+    return redirect(f"/papers/{paper_id}")
 
 
 @router.post("/papers/{paper_id}/move", dependencies=csrf)

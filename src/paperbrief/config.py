@@ -73,7 +73,9 @@ class Settings(BaseSettings):
     admin_emails: str = Field("", validation_alias="PAPERBRIEF_ADMIN_EMAILS")
     daily_limit: int = Field(2, validation_alias="PAPERBRIEF_DAILY_LIMIT")
     day_tz: str = Field("Asia/Bangkok", validation_alias="PAPERBRIEF_DAY_TZ")
-    contact_email: str | None = Field(None, validation_alias="PAPERBRIEF_CONTACT_EMAIL")
+    # Where copyright and takedown requests go. Set TAKEDOWN_EMAIL to change it. This default is
+    # the only place the address is written down; pages and tests read it from settings.
+    takedown_email: str = Field("paperbrief@devnadeem.com", validation_alias="TAKEDOWN_EMAIL")
     dev_login: bool = Field(False, validation_alias="PAPERBRIEF_DEV_LOGIN")
     cookie_secure: bool = Field(True, validation_alias="PAPERBRIEF_COOKIE_SECURE")
     status_file: str = Field(

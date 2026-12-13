@@ -57,6 +57,13 @@ def check_quotes(state: dict) -> tuple[int, list[str]]:
                 page, q.get("text", "")
             ):
                 problems.append(f"G1: the quote for {kind} '{label}' is not in the paper text")
+    deck = state.get("slides") or {}
+    for slide in deck.get("slides", []):
+        for q in slide.get("quotes", []):
+            checked += 1
+            page = pages.get(q.get("page"), "")
+            if not quotes.find_quote(page, q.get("text", "")):
+                problems.append(f"G1: a quote on slide {slide.get('id')} is not in the paper text")
     return checked, problems
 
 

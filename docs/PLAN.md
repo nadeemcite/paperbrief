@@ -329,7 +329,7 @@ Every build phase ends with: full test suite green (including earlier phases), r
 - **Tests:** validation, scanned PDF, language detection, daily limit and day boundary, queue restart resume, user isolation on jobs, gate basics. Phase 1 tests still pass.
 - **Commit:** `Phase 2: upload, job queue, daily limit and pipeline core`
 
-### Phase 3. Explainer slides
+### Phase 3. Explainer slides (DONE)
 - Slide JSON schema, story arc generation, template slide player with animations, quote cards, background labels, Unsure box, grounding checks.
 - **Outcome:** a paper in the library opens story-style animated slides on the URL, on desktop and phone.
 - **Tests:** arc order, template rendering, escaping, grounding, player navigation. Earlier tests pass.

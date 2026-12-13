@@ -14,7 +14,19 @@
 </div>
 
 <div class="grid mb1">
-  <div class="card"><h3>🎞️ Story slides</h3><p class="muted">The explainer story for this paper.</p><span class="chip">Coming in the next update</span></div>
+  <div class="card slides-card"><h3>🎞️ Story slides</h3>
+    {% if slides.state == 'ready' %}
+    <p class="muted">A story in five parts: the problem, the background, what went wrong before, the paper's story and the full technique.</p>
+    <a class="btn btn-primary" href="/papers/{{ paper.id }}/slides">Play the slides · {{ slides.count }} slides</a>
+    {% elif slides.state == 'making' or slides.state == 'waiting' %}
+    <p class="muted">The slides are being made. <a href="/me/status">Follow the progress</a>.</p><span class="chip chip-running">In progress</span>
+    {% else %}
+    <p class="muted">The slides are not ready yet. Your paper is ready to read below.</p>
+    {% if paper.owner_user_id == user.id %}
+    <form method="post" action="/papers/{{ paper.id }}/slides/retry"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn btn-sm" type="submit">Make the slides</button></form>
+    {% endif %}
+    {% endif %}
+  </div>
   <div class="card"><h3>🗂️ Flash cards</h3><p class="muted">Key ideas and terms.</p><span class="chip">Coming in the next update</span></div>
   <div class="card"><h3>🧠 Quiz bank</h3><p class="muted">100 questions with explanations.</p><span class="chip">Coming in the next update</span></div>
 </div>

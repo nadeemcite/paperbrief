@@ -24,6 +24,12 @@
       {% for st in j.steps %}<li class="step step-{{ st.state }}" data-step="{{ st.key }}">{{ st.label }}</li>{% endfor %}
     </ol>
     {% if j.error %}<p class="job-error" role="alert" data-role="error">{{ j.error }}</p>{% endif %}
+    {% if j.paper_id and (j.slides_ready or j.slides_failed) %}
+    <p class="m0 job-links">
+      {% if j.slides_ready %}<a class="btn btn-sm" href="/papers/{{ j.paper_id }}/slides">Open the story slides</a>
+      {% else %}<a class="btn btn-sm btn-ghost" href="/papers/{{ j.paper_id }}">Your paper is ready. Ask for the slides again</a>{% endif %}
+    </p>
+    {% endif %}
     {% if j.status == 'done' and (j.tokens or j.seconds) %}
     <p class="small muted m0">Took {{ j.seconds|round|int if j.seconds else '–' }}s{% if j.tokens %} · {{ '{:,}'.format(j.tokens) }} model tokens{% endif %}</p>
     {% endif %}
