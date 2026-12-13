@@ -1,0 +1,352 @@
+"""Saving pipeline results to the database, one stage at a time, and loading them back.
+
+Every function works on one paper id, so nothing here can touch another paper's rows. Saving a
+stage twice replaces that stage's rows (a resumed job may redo a stage).
+"""
+
+from __future__ import annotations
+
+import hashlib
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from paperbrief.models import (
+    Artifact,
+    Concept,
+    ConceptQuoteLink,
+    ConceptRelation,
+    Paper,
+    PaperCaption,
+    PaperChunk,
+    PaperPage,
+    PaperSection,
+    QuoteSpan,
+    RelationQuoteLink,
+)
+from paperbrief.pipeline import chunk as chunking
+from paperbrief.pipeline.core import PaperState
+from paperbrief.pipeline.memory import QuoteRef, name_key
+from paperbrief.pipeline.pdfx import Caption, Heading, is_reference_heading
+
+
+def _chunk_for(chunks: list[tuple[int, int, int, int]], page_no: int, start: int) -> int | None:
+    """Id of the chunk on `page_no` that contains offset `start` (chunks: id, page, from, to)."""
+    for cid, page, lo, hi in chunks:
+        if page == page_no and lo <= start < hi:
+            return cid
+    for cid, page, lo, _hi in chunks:
+        if page == page_no and lo >= start:
+            return cid
+    return None
+
+
+def save_stage(
+    session: Session, paper: Paper, stage: str, state: PaperState, *, set_title: bool = True
+) -> None:
+    pid = paper.id
+    if stage == "extract":
+        session.execute(delete(PaperPage).where(PaperPage.paper_id == pid))
+        session.execute(delete(PaperSection).where(PaperSection.paper_id == pid))
+        session.execute(delete(PaperCaption).where(PaperCaption.paper_id == pid))
+        for no, text in enumerate(state.pages, start=1):
+            session.add(PaperPage(paper_id=pid, page_no=no, text=text))
+        last_page = len(state.pages)
+        for i, h in enumerate(state.headings):
+            end = state.headings[i + 1].page_no if i + 1 < len(state.headings) else last_page
+            session.add(
+                PaperSection(
+                    paper_id=pid,
+                    ordinal=h.ordinal,
+                    level=h.level,
+                    heading=h.text[:300],
+                    char_start=h.offset,
+                    page_start=h.page_no,
+                    page_end=max(h.page_no, end),
+                )
+            )
+        for c in state.captions:
+            session.add(
+                PaperCaption(
+                    paper_id=pid,
+                    page_no=c.page_no,
+                    kind=c.kind,
+                    label=c.label[:64],
+                    caption=c.text,
+                )
+            )
+        paper.page_count = len(state.pages)
+        if set_title and state.title:
+            paper.title = state.title[:500]
+    elif stage == "language":
+        paper.source_language = state.language
+        for page in session.scalars(select(PaperPage).where(PaperPage.paper_id == pid)):
+            page.language = state.language
+    elif stage == "translate":
+        if state.pages_en is not None:
+            by_no = {
+                p.page_no: p
+                for p in session.scalars(select(PaperPage).where(PaperPage.paper_id == pid))
+            }
+            for no, text in enumerate(state.pages_en, start=1):
+                by_no[no].text_en = text
+            sections = {
+                s.ordinal: s
+                for s in session.scalars(select(PaperSection).where(PaperSection.paper_id == pid))
+            }
+            for h in state.gen_headings:
+                sec = sections.get(h.ordinal)
+                if sec is not None:
+                    sec.heading_original = sec.heading
+                    sec.heading = h.text[:300]
+    elif stage == "chunk":
+        session.execute(delete(PaperChunk).where(PaperChunk.paper_id == pid))
+        sections = {
+            s.ordinal: s.id
+            for s in session.scalars(select(PaperSection).where(PaperSection.paper_id == pid))
+        }
+        for ch in state.chunks:
+            session.add(
+                PaperChunk(
+                    paper_id=pid,
+                    section_id=sections.get(ch.section_ordinal) if ch.section_ordinal else None,
+                    ordinal=ch.ordinal,
+                    page_start=ch.page_no,
+                    page_end=ch.page_no,
+                    char_start=ch.char_start,
+                    char_end=ch.char_end,
+                    text=ch.text,
+                    token_count=len(ch.text) // 4,
+                    text_sha256=hashlib.sha256(ch.text.encode()).hexdigest(),
+                )
+            )
+        session.flush()
+        spans = _chunk_spans(session, pid)
+        for cap in session.scalars(select(PaperCaption).where(PaperCaption.paper_id == pid)):
+            cap.chunk_id = next((c[0] for c in spans if c[1] == cap.page_no), None)
+    elif stage == "outline":
+        _upsert_artifact(session, pid, "outline", state.outline or {})
+    elif stage == "memory":
+        _save_memory(session, paper, state)
+
+
+def _chunk_spans(session: Session, pid: int) -> list[tuple[int, int, int, int]]:
+    rows = session.execute(
+        select(PaperChunk.id, PaperChunk.page_start, PaperChunk.char_start, PaperChunk.char_end)
+        .where(PaperChunk.paper_id == pid)
+        .order_by(PaperChunk.ordinal)
+    ).all()
+    return [(r[0], r[1], r[2] or 0, r[3] or 0) for r in rows]
+
+
+def _upsert_artifact(
+    session: Session, pid: int, kind: str, content: dict, gate: dict | None = None
+) -> None:
+    art = session.scalar(select(Artifact).where(Artifact.paper_id == pid, Artifact.kind == kind))
+    if art is None:
+        art = Artifact(paper_id=pid, kind=kind, language="en")
+        session.add(art)
+    art.content = content
+    if gate is not None:
+        art.gate_result = gate
+
+
+def _save_memory(session: Session, paper: Paper, state: PaperState) -> None:
+    pid = paper.id
+    session.execute(delete(Concept).where(Concept.paper_id == pid))  # cascades links + relations
+    session.execute(delete(QuoteSpan).where(QuoteSpan.paper_id == pid))
+    session.flush()
+    spans = _chunk_spans(session, pid)
+    translated = state.translated
+    seen_quotes: dict[tuple[int, int, int], int] = {}
+
+    def span_id(q: QuoteRef) -> int:
+        key = (q.page_no, q.start, q.end)
+        if key not in seen_quotes:
+            row = QuoteSpan(
+                paper_id=pid,
+                chunk_id=_chunk_for(spans, q.page_no, q.start),
+                page_no=q.page_no,
+                char_start=q.start,
+                char_end=q.end,
+                text=q.text,
+                text_sha256=hashlib.sha256(q.text.encode("utf-8")).hexdigest(),
+                is_translated=translated,
+            )
+            session.add(row)
+            session.flush()
+            seen_quotes[key] = row.id
+        return seen_quotes[key]
+
+    ids: dict[str, int] = {}
+    for c in state.memory.concepts:
+        row = Concept(
+            paper_id=pid,
+            name=c.name,
+            name_key=name_key(c.name),
+            kind=c.kind,
+            definition=c.definition,
+            importance=c.importance,
+            aliases=c.aliases,
+        )
+        session.add(row)
+        session.flush()
+        ids[row.name_key] = row.id
+        session.add(
+            ConceptQuoteLink(concept_id=row.id, quote_span_id=span_id(c.quote), role="definition")
+        )
+    for r in state.memory.relations:
+        src, dst = ids.get(name_key(r.source)), ids.get(name_key(r.target))
+        if src is None or dst is None:
+            continue
+        rel = ConceptRelation(
+            paper_id=pid,
+            source_id=src,
+            target_id=dst,
+            relation=r.relation,
+            description=r.description,
+        )
+        session.add(rel)
+        session.flush()
+        session.add(RelationQuoteLink(relation_id=rel.id, quote_span_id=span_id(r.quote)))
+    art = session.scalar(
+        select(Artifact).where(Artifact.paper_id == pid, Artifact.kind == "outline")
+    )
+    if art is not None:
+        art.gate_result = {"quotes": state.memory.gate.to_dict()}
+    session.flush()
+
+
+def load_state(session: Session, paper: Paper) -> PaperState:
+    """Rebuild what the stages after `extract` need, from what was saved."""
+    pid = paper.id
+    state = PaperState(language=paper.source_language or "en")
+    pages = list(
+        session.scalars(
+            select(PaperPage).where(PaperPage.paper_id == pid).order_by(PaperPage.page_no)
+        )
+    )
+    state.pages = [p.text for p in pages]
+    if pages and any(p.text_en is not None for p in pages):
+        state.pages_en = [p.text_en if p.text_en is not None else p.text for p in pages]
+    sections = list(
+        session.scalars(
+            select(PaperSection).where(PaperSection.paper_id == pid).order_by(PaperSection.ordinal)
+        )
+    )
+    for s in sections:
+        src_text = s.heading_original or s.heading
+        offset = s.char_start or 0
+        state.headings.append(Heading(s.ordinal, s.level, src_text, s.page_start or 1, offset))
+        page_no = s.page_start or 1
+        scale = 1.0
+        if state.pages_en is not None and 0 < page_no <= len(state.pages):
+            scale = len(state.pages_en[page_no - 1]) / max(1, len(state.pages[page_no - 1]))
+        state.gen_headings.append(
+            Heading(s.ordinal, s.level, s.heading, page_no, int(offset * scale))
+        )
+    for c in session.scalars(select(PaperCaption).where(PaperCaption.paper_id == pid)):
+        state.captions.append(Caption(c.kind, c.label or "", c.caption, c.page_no or 1, 0))
+    ordinal_by_id = {s.id: s.ordinal for s in sections}
+    heading_text = {s.ordinal: s.heading for s in sections}
+    for ch in session.scalars(
+        select(PaperChunk).where(PaperChunk.paper_id == pid).order_by(PaperChunk.ordinal)
+    ):
+        ordinal = ordinal_by_id.get(ch.section_id) if ch.section_id else None
+        state.chunks.append(
+            chunking.Chunk(
+                ordinal=ch.ordinal,
+                page_no=ch.page_start or 1,
+                char_start=ch.char_start or 0,
+                char_end=ch.char_end or 0,
+                text=ch.text,
+                section_ordinal=ordinal,
+                is_references=bool(ordinal and is_reference_heading(heading_text.get(ordinal, ""))),
+            )
+        )
+    art = session.scalar(
+        select(Artifact).where(Artifact.paper_id == pid, Artifact.kind == "outline")
+    )
+    if art is not None and art.content:
+        state.outline = art.content
+    return state
+
+
+def paper_view(session: Session, paper: Paper) -> dict:
+    """What the paper page shows: outline, concepts with their quotes, relations, structure.
+    The caller has already checked that the user may see this paper."""
+    pid = paper.id
+    art = session.scalar(
+        select(Artifact).where(Artifact.paper_id == pid, Artifact.kind == "outline")
+    )
+    spans = {q.id: q for q in session.scalars(select(QuoteSpan).where(QuoteSpan.paper_id == pid))}
+    first_quote: dict[int, int] = {}
+    for link in session.scalars(
+        select(ConceptQuoteLink)
+        .join(Concept, Concept.id == ConceptQuoteLink.concept_id)
+        .where(Concept.paper_id == pid)
+    ):
+        first_quote.setdefault(link.concept_id, link.quote_span_id)
+    concepts = []
+    names: dict[int, str] = {}
+    for c in session.scalars(
+        select(Concept)
+        .where(Concept.paper_id == pid)
+        .order_by(Concept.importance.desc(), Concept.name)
+    ):
+        names[c.id] = c.name
+        q = spans.get(first_quote.get(c.id, -1))
+        concepts.append(
+            {
+                "name": c.name,
+                "kind": c.kind,
+                "definition": c.definition,
+                "importance": c.importance,
+                "quote": _quote_dict(q),
+            }
+        )
+    rel_quote: dict[int, int] = {}
+    for rl in session.scalars(
+        select(RelationQuoteLink)
+        .join(ConceptRelation, ConceptRelation.id == RelationQuoteLink.relation_id)
+        .where(ConceptRelation.paper_id == pid)
+    ):
+        rel_quote.setdefault(rl.relation_id, rl.quote_span_id)
+    relations = [
+        {
+            "source": names.get(r.source_id, "?"),
+            "target": names.get(r.target_id, "?"),
+            "relation": r.relation.replace("_", " "),
+            "description": r.description,
+            "quote": _quote_dict(spans.get(rel_quote.get(r.id, -1))),
+        }
+        for r in session.scalars(select(ConceptRelation).where(ConceptRelation.paper_id == pid))
+    ]
+    sections = [
+        {"heading": s.heading, "level": s.level, "page": s.page_start}
+        for s in session.scalars(
+            select(PaperSection).where(PaperSection.paper_id == pid).order_by(PaperSection.ordinal)
+        )
+    ]
+    captions = [
+        {"label": c.label, "kind": c.kind, "page": c.page_no, "caption": c.caption}
+        for c in session.scalars(
+            select(PaperCaption).where(PaperCaption.paper_id == pid).order_by(PaperCaption.id)
+        )
+    ]
+    language = paper.source_language
+    return {
+        "outline": art.content if art is not None else None,
+        "quote_gate": (art.gate_result or {}).get("quotes") if art is not None else None,
+        "concepts": concepts,
+        "relations": relations,
+        "sections": sections,
+        "captions": captions,
+        "translated": bool(language and language != "en"),
+    }
+
+
+def _quote_dict(q: QuoteSpan | None) -> dict | None:
+    if q is None:
+        return None
+    return {"text": q.text, "page": q.page_no, "translated": q.is_translated}

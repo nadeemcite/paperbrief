@@ -26,6 +26,88 @@
     {% if paper.license_url %} · <a href="{{ paper.license_url }}" rel="noopener noreferrer" target="_blank">Licence</a>{% endif %}</p>{% endif %}
 </div>
 
+{% if paper.extract_status == 'ready' and view %}
+{% if view.translated %}
+<p class="notice mb1">This paper is not in English. We translated it, so every quote below is marked <span class="chip chip-warm">translated</span>. Check the original for exact wording.</p>
+{% endif %}
+
+{% if view.outline %}
+<section class="card prose mb1" aria-labelledby="outline-h">
+  <h2 id="outline-h">The paper in five parts</h2>
+  {% if view.outline.one_line %}<p class="lead">{{ view.outline.one_line }}</p>{% endif %}
+  <ol class="arc">
+    {% for part in view.outline.arc %}
+    <li class="arc-part">
+      <span class="arc-tag">{{ part.title or part.part|capitalize }}</span>
+      <h3>{{ part.headline }}</h3>
+      <p>{{ part.summary }}</p>
+      {% if part.pages %}<p class="small muted m0">Pages {{ part.pages|join(', ') }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+{% if view.concepts %}
+<section class="card prose mb1" aria-labelledby="concepts-h">
+  <h2 id="concepts-h">Key ideas</h2>
+  <p class="small muted">Each idea comes with a quote that we checked against the paper's text.</p>
+  <dl class="concepts">
+    {% for c in view.concepts %}
+    <div class="concept">
+      <dt>{{ c.name }}<span class="chip">{{ c.kind }}</span></dt>
+      <dd>
+        <p>{{ c.definition }}</p>
+        {% if c.quote %}<blockquote class="quote">“{{ c.quote.text }}”
+          <footer>Page {{ c.quote.page }}{% if c.quote.translated %} · <span class="chip chip-warm">translated</span>{% endif %}</footer></blockquote>{% endif %}
+      </dd>
+    </div>
+    {% endfor %}
+  </dl>
+</section>
+{% endif %}
+
+{% if view.relations %}
+<section class="card prose mb1" aria-labelledby="rel-h">
+  <h2 id="rel-h">How the ideas connect</h2>
+  <ul class="relations">
+    {% for r in view.relations %}
+    <li>
+      <b>{{ r.source }}</b> <span class="rel-word">{{ r.relation }}</span> <b>{{ r.target }}</b>
+      {% if r.description %}<p class="m0">{{ r.description }}</p>{% endif %}
+      {% if r.quote %}<blockquote class="quote">“{{ r.quote.text }}”
+        <footer>Page {{ r.quote.page }}{% if r.quote.translated %} · <span class="chip chip-warm">translated</span>{% endif %}</footer></blockquote>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if view.sections or view.captions %}
+<section class="card prose mb1" aria-labelledby="struct-h">
+  <h2 id="struct-h">Structure</h2>
+  {% if view.sections %}
+  <ul class="toc">
+    {% for sec in view.sections %}<li class="toc-l{{ [sec.level, 3]|min }}">{{ sec.heading }}{% if sec.page %}<span class="muted small"> · p. {{ sec.page }}</span>{% endif %}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if view.captions %}
+  <h3>Figures and tables</h3>
+  <ul>
+    {% for cap in view.captions %}<li><b>{{ cap.label }}</b> <span class="muted small">p. {{ cap.page }}</span> {{ cap.caption }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}
+
+{% elif paper.extract_status == 'failed' %}
+<div class="card mb1"><h2>This paper could not be processed</h2>
+  <p class="muted">See <a href="/me/status">My status</a> for the reason. If your allowance was used, it has been returned.</p></div>
+{% else %}
+<div class="card mb1"><h2>Being prepared</h2>
+  <p class="muted">We are reading this paper. Follow its progress on <a href="/me/status">My status</a>.</p></div>
+{% endif %}
+
 <div class="card">
   <h3>Organise</h3>
   <form class="inline-form" method="post" action="/papers/{{ paper.id }}/move">

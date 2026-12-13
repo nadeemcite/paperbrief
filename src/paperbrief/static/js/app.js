@@ -78,13 +78,51 @@
     items.forEach(function (el) { io.observe(el); });
   }
 
-  // Enable the submit button only when the consent box is ticked.
-  var box = document.querySelector("[data-consent-box]");
-  var go = document.querySelector("[data-consent-go]");
-  if (box && go) {
+  // Enable each form's submit button only when its own consent box is ticked.
+  document.querySelectorAll("[data-consent-form]").forEach(function (form) {
+    var box = form.querySelector("[data-consent-box]");
+    var go = form.querySelector("[data-consent-go]");
+    if (!box || !go) return;
     var sync = function () { go.disabled = !box.checked; };
     box.addEventListener("change", sync);
     sync();
+  });
+
+  // Live progress on the status page. Updates in place, reloads once when a job finishes.
+  var jobs = document.getElementById("jobs");
+  if (jobs && window.fetch) {
+    var url = jobs.getAttribute("data-jobs-url");
+    var every = parseInt(jobs.getAttribute("data-poll-ms"), 10) || 2500;
+    var LABELS = { queued: "Waiting its turn", running: "Working", done: "Ready", failed: "Needs attention" };
+    var active = function () { return jobs.querySelector('[data-status="queued"], [data-status="running"]'); };
+    var tick = function () {
+      if (!active() || document.hidden) { if (active()) setTimeout(tick, every); return; }
+      fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data) return;
+          var finished = false;
+          data.jobs.forEach(function (j) {
+            var card = jobs.querySelector('[data-job="' + j.id + '"]');
+            if (!card) return;
+            var was = card.getAttribute("data-status");
+            if (was !== j.status && !j.active) finished = true;
+            card.setAttribute("data-status", j.status);
+            var bar = card.querySelector('[data-role="bar"]');
+            if (bar) bar.value = j.percent;
+            var chip = card.querySelector('[data-role="status"]');
+            if (chip) chip.textContent = LABELS[j.status] || j.status;
+            j.steps.forEach(function (st) {
+              var li = card.querySelector('[data-step="' + st.key + '"]');
+              if (li) li.className = "step step-" + st.state;
+            });
+          });
+          if (finished) { window.location.reload(); return; }
+        })
+        .catch(function () {})
+        .then(function () { if (active()) setTimeout(tick, every); });
+    };
+    if (active()) setTimeout(tick, every);
   }
 
   syncButtons();

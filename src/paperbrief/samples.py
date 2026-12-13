@@ -24,6 +24,7 @@ class Sample:
     license: str
     license_url: str
     source_url: str
+    pdf_url: str
     attribution: str
     summary_line: str
     abstract: str
@@ -47,6 +48,8 @@ SAMPLES: tuple[Sample, ...] = (
         license="CC0",
         license_url="https://creativecommons.org/publicdomain/zero/1.0/",
         source_url="https://doi.org/10.1371/journal.pone.0015591",
+        pdf_url="https://journals.plos.org/plosone/article/file"
+        "?id=10.1371/journal.pone.0015591&type=printable",
         attribution="Kaptchuk et al., PLOS ONE 2010. Dedicated to the public domain (CC0).",
         summary_line="Can a placebo help when the patient knows it is a placebo?",
         abstract="A trial of open-label placebo pills in people with irritable bowel syndrome.",
@@ -69,6 +72,8 @@ SAMPLES: tuple[Sample, ...] = (
         license="CC BY",
         license_url="https://doi.org/10.1371/journal.pone.0069841",
         source_url="https://doi.org/10.1371/journal.pone.0069841",
+        pdf_url="https://journals.plos.org/plosone/article/file"
+        "?id=10.1371/journal.pone.0069841&type=printable",
         attribution="Kross et al., PLOS ONE 2013, licensed CC BY (the licence is stated on the "
         "article page).",
         summary_line="Does scrolling Facebook make young adults feel worse over time?",
@@ -92,6 +97,7 @@ SAMPLES: tuple[Sample, ...] = (
         license="CC BY 4.0",
         license_url="https://creativecommons.org/licenses/by/4.0/",
         source_url="https://arxiv.org/abs/2201.11903",
+        pdf_url="https://arxiv.org/pdf/2201.11903",
         attribution="Wei et al., arXiv:2201.11903 (2022), licensed CC BY 4.0.",
         summary_line="Showing a model its working out makes it much better at reasoning.",
         abstract="Prompting large language models with worked reasoning steps improves results "

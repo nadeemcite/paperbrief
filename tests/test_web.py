@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from conftest import ADMIN, csrf_of, make_settings, new_client, sign_in
-from paperbrief.models import LibraryItem, Paper, PaperSource, UploadConfirmation, User
+from paperbrief.models import Job, LibraryItem, Paper, PaperSource, UploadConfirmation, User
 from paperbrief.web.app import create_app
 
 PUBLIC = ["/", "/login", "/terms", "/privacy", "/styleguide", "/healthz"]
@@ -279,11 +279,14 @@ def test_users_are_isolated_from_each_others_papers(app, oauth, db):
 # ---------------------------------------------------------------------------- add a paper
 
 
-def test_add_page_has_confirmation_and_disabled_upload(client, oauth):
+def test_add_page_has_confirmation_on_every_submit_path(client, oauth):
     sign_in(client, oauth, "a@example.org")
     html = client.get("/add").text
     assert "I confirm" in html and "deletes the original PDF" in html
-    assert "data-consent-box" in html and "(soon)" in html
+    # the link form and the upload form each have their own consent box and basis choice
+    assert html.count("data-consent-box") == 2 and html.count("data-consent-go") == 2
+    assert 'enctype="multipart/form-data"' in html and 'action="/add/upload"' in html
+    assert "(soon)" not in html and "Your PDF is deleted" in html
 
 
 def test_add_link_requires_confirmation(client, oauth, db):
@@ -303,12 +306,31 @@ def test_add_link_rejects_bad_links_and_saves_good_ones(client, oauth, db):
     good = {"basis": "open_access", "confirm": "yes", "csrf_token": t}
     bad = client.post("/add/link", data={**good, "link": "https://evil.example/x.pdf"})
     assert bad.status_code == 400 and "arXiv and DOI" in bad.text
-    ok = client.post("/add/link", data={**good, "link": "https://arxiv.org/abs/2201.11903"})
+    ok = client.post("/add/link", data={**good, "link": "https://arxiv.org/abs/1706.03762"})
     assert ok.status_code == 303 and ok.headers["location"] == "/me/status"
     row = db.scalar(select(PaperSource))
-    assert row.identifier == "2201.11903" and row.status == "pending"
+    assert row.identifier == "1706.03762" and row.status == "pending"
     assert db.scalar(select(UploadConfirmation)).basis == "open_access"
-    assert "1" in re.sub(r"<[^>]+>", " ", client.get("/me/status").text)
+    job = db.scalar(select(Job))
+    assert job is not None and job.status == "queued"
+    assert client.get("/me/status").status_code == 200
+
+
+def test_add_link_for_a_sample_paper_is_refused_and_free(client, oauth, db):
+    sign_in(client, oauth, "a@example.org")
+    t = csrf_of(client, "/add")
+    r = client.post(
+        "/add/link",
+        data={
+            "link": "2201.11903",
+            "basis": "open_access",
+            "confirm": "yes",
+            "csrf_token": t,
+        },
+    )
+    assert r.status_code == 400 and "sample papers" in r.text
+    assert db.scalar(select(PaperSource)) is None
+    assert db.scalar(select(UploadConfirmation)) is None
 
 
 # --------------------------------------------------------------------------------- status

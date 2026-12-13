@@ -6,19 +6,31 @@
   <div class="card stat"><b>{{ s.remaining_today }}</b><span class="muted">of {{ s.daily_limit }} new papers left today</span>
     <div class="meter {% if s.used_today == 0 %}meter-0{% elif s.used_today >= s.daily_limit %}meter-100{% else %}meter-50{% endif %}" aria-hidden="true"><span></span></div></div>
   <div class="card stat"><b>{{ s.paper_count }}</b><span class="muted">papers in your library</span></div>
-  <div class="card stat"><b>{{ s.pending_links }}</b><span class="muted">links waiting to be fetched</span></div>
+  <div class="card stat"><b>{{ s.papers_by_status.get('processing', 0) + s.papers_by_status.get('pending', 0) }}</b><span class="muted">papers being prepared</span></div>
 </div>
-<div class="card">
+<p class="small muted mb1">Your allowance resets at midnight, Bangkok time. The three sample papers never use it.</p>
+
+<div id="jobs" data-jobs-url="/me/jobs.json" data-poll-ms="2500">
   <h2>Your jobs</h2>
   {% if s.jobs %}
-  <table>
-    <thead><tr><th>Job</th><th>Status</th><th>Step</th><th>Note</th></tr></thead>
-    <tbody>
-    {% for j in s.jobs %}<tr><td>#{{ j.id }}</td><td>{{ j.status }}</td><td>{{ j.stage or '–' }}</td><td>{{ j.error or '' }}</td></tr>{% endfor %}
-    </tbody>
-  </table>
+  {% for j in s.jobs %}
+  <section class="card job mb1" data-job="{{ j.id }}" data-status="{{ j.status }}" aria-labelledby="job-{{ j.id }}-t">
+    <div class="job-head">
+      <h3 id="job-{{ j.id }}-t">{% if j.paper_id %}<a href="/papers/{{ j.paper_id }}">{{ j.title }}</a>{% else %}{{ j.title }}{% endif %}</h3>
+      <span class="chip job-chip chip-{{ j.status }}" data-role="status">{{ {'queued': 'Waiting its turn', 'running': 'Working', 'done': 'Ready', 'failed': 'Needs attention'}.get(j.status, j.status) }}</span>
+    </div>
+    <progress class="job-bar" max="100" value="{{ j.percent }}" data-role="bar" aria-label="Progress">{{ j.percent }}%</progress>
+    <ol class="steps" data-role="steps">
+      {% for st in j.steps %}<li class="step step-{{ st.state }}" data-step="{{ st.key }}">{{ st.label }}</li>{% endfor %}
+    </ol>
+    {% if j.error %}<p class="job-error" role="alert" data-role="error">{{ j.error }}</p>{% endif %}
+    {% if j.status == 'done' and (j.tokens or j.seconds) %}
+    <p class="small muted m0">Took {{ j.seconds|round|int if j.seconds else '–' }}s{% if j.tokens %} · {{ '{:,}'.format(j.tokens) }} model tokens{% endif %}</p>
+    {% endif %}
+  </section>
+  {% endfor %}
   {% else %}
-  <p class="muted">No jobs yet. When you add a paper, its progress shows up here in plain words.</p>
+  <div class="card"><p class="muted m0">No jobs yet. When you add a paper, its progress shows up here in plain words.</p></div>
   {% endif %}
 </div>
 {% endblock %}

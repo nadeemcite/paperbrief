@@ -21,6 +21,7 @@ dependencies = [
   "typer>=0.12",
   "rich>=13",
   "pdfplumber>=0.11",
+  "langdetect>=1.0.9",
 ]
 
 [project.optional-dependencies]
@@ -50,7 +51,13 @@ select = ["E", "F", "I", "UP", "B", "S"]
 ignore = ["S101"]
 
 [tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["fastapi.Depends", "fastapi.Form"]
+extend-immutable-calls = [
+  "fastapi.Depends",
+  "fastapi.Form",
+  "fastapi.File",
+  "typer.Argument",
+  "typer.Option",
+]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S105", "S106", "S108", "S603", "S607"]

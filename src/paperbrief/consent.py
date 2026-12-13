@@ -38,13 +38,18 @@ def statement_sha256() -> str:
     return hashlib.sha256(f"{STATEMENT_VERSION}\n{STATEMENT}".encode()).hexdigest()
 
 
-def record_confirmation(
-    session: Session, user: User, *, checked: bool, basis: str | None
-) -> UploadConfirmation:
+def require_consent(*, checked: bool, basis: str | None) -> None:
+    """Raise ConsentError unless the box is ticked and a valid basis is chosen."""
     if not checked:
         raise ConsentError("Please tick the box to confirm you may use this paper.")
     if basis not in BASES:
         raise ConsentError("Please choose why you may use this paper.")
+
+
+def record_confirmation(
+    session: Session, user: User, *, checked: bool, basis: str | None
+) -> UploadConfirmation:
+    require_consent(checked=checked, basis=basis)
     row = UploadConfirmation(
         user_id=user.id,
         basis=basis,

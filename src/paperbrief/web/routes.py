@@ -5,18 +5,18 @@ from __future__ import annotations
 import secrets
 
 from authlib.integrations.base_client.errors import OAuthError
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from paperbrief import library
+from paperbrief import ingest, library, store
 from paperbrief.auth import LoginRefused, login_google_user, safe_next
 from paperbrief.config import Settings
 from paperbrief.consent import BASES, STATEMENT, STATEMENT_VERSION, ConsentError
+from paperbrief.ingest import IngestError
 from paperbrief.models import Paper, User
 from paperbrief.samples import seed_user_samples
-from paperbrief.sources import SourceError, request_link
 from paperbrief.status import admin_status, format_uptime, health, user_status
 from paperbrief.web.deps import (
     flash,
@@ -241,12 +241,14 @@ def paper_page(
     if found is None:
         raise HTTPException(status_code=404)
     item, paper = found
+    view = store.paper_view(db, paper) if paper.extract_status == "ready" else None
     return render(
         request,
         "paper.html",
         user=user,
         item=item,
         paper=paper,
+        view=view,
         collections=library.list_collections(db, user),
     )
 
@@ -286,17 +288,32 @@ def paper_remove(
 # ------------------------------------------------------------------------------- add
 
 
-@router.get("/add")
-def add_page(request: Request, user: User = Depends(require_user)):
+def _add_form(request: Request, user: User, *, status_code: int = 200, **extra):
     return render(
         request,
         "add.html",
+        status_code=status_code,
         user=user,
         statement=STATEMENT,
         statement_version=STATEMENT_VERSION,
         bases=BASES,
-        form={},
+        max_upload_mb=request.app.state.settings.max_upload_mb,
+        max_pages=request.app.state.settings.max_pages,
+        daily_limit=request.app.state.settings.daily_limit,
+        form=extra.pop("form", {}),
+        **extra,
     )
+
+
+def _wake_worker(request: Request) -> None:
+    wake = getattr(request.app.state, "worker_wake", None)
+    if wake is not None:
+        wake.set()
+
+
+@router.get("/add")
+def add_page(request: Request, user: User = Depends(require_user)):
+    return _add_form(request, user)
 
 
 @router.post("/add/link", dependencies=csrf)
@@ -309,23 +326,66 @@ def add_link(
     db: Session = Depends(get_db),
 ):
     try:
-        request_link(db, user, link=link, checked=confirm == "yes", basis=basis or None)
-    except (ConsentError, SourceError) as exc:
+        ingest.submit_link(
+            db,
+            request.app.state.settings,
+            user,
+            link=link,
+            checked=confirm == "yes",
+            basis=basis or None,
+        )
+    except (ConsentError, IngestError) as exc:
         db.rollback()
-        return render(
+        return _add_form(
             request,
-            "add.html",
+            user,
             status_code=400,
-            user=user,
-            statement=STATEMENT,
-            statement_version=STATEMENT_VERSION,
-            bases=BASES,
             form={"link": link, "basis": basis},
             error=str(exc),
+            error_in="link",
         )
-    flash(
-        request, "Link saved. It will be fetched once paper processing is switched on.", "success"
-    )
+    db.commit()
+    _wake_worker(request)
+    flash(request, "Added. We are fetching the paper now. Follow its progress below.", "success")
+    return redirect("/me/status")
+
+
+@router.post("/add/upload", dependencies=csrf)
+async def add_upload(
+    request: Request,
+    file: UploadFile = File(...),
+    basis: str = Form(""),
+    confirm: str = Form(""),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    settings: Settings = request.app.state.settings
+    limit = settings.max_upload_mb * 1024 * 1024
+    data = await file.read(limit + 1)
+    await file.close()
+    try:
+        ingest.submit_upload(
+            db,
+            settings,
+            user,
+            data=data,
+            filename=file.filename,
+            checked=confirm == "yes",
+            basis=basis or None,
+        )
+    except (ConsentError, IngestError) as exc:
+        db.rollback()
+        return _add_form(
+            request,
+            user,
+            status_code=400,
+            form={"basis": basis},
+            error=str(exc),
+            error_in="upload",
+        )
+    db.commit()
+    _wake_worker(request)
+    flash(request, "Uploaded. We are reading your paper now. Follow its progress below.", "success")
     return redirect("/me/status")
 
 
@@ -336,6 +396,19 @@ def add_link(
 def my_status(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
     return render(
         request, "status_me.html", user=user, s=user_status(db, request.app.state.settings, user)
+    )
+
+
+@router.get("/me/jobs.json")
+def my_jobs(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    """Progress of the signed-in user's own jobs. Polled by the status page."""
+    data = user_status(db, request.app.state.settings, user)
+    return JSONResponse(
+        {
+            "jobs": data["jobs"],
+            "remaining_today": data["remaining_today"],
+            "daily_limit": data["daily_limit"],
+        }
     )
 
 

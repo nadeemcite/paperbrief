@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from paperbrief.config import Settings
@@ -36,16 +37,43 @@ def remaining(session: Session, settings: Settings, user: User, now: datetime | 
 
 
 def consume(session: Session, settings: Settings, user: User, now: datetime | None = None) -> int:
-    """Use one paper from today's allowance. Raises LimitReached when none is left."""
+    """Use one paper from today's allowance. Raises LimitReached when none is left.
+
+    The check and the increment are one conditional UPDATE, so two requests at the same moment
+    cannot both take the last slot."""
     day = today(settings, now)
-    row = session.scalar(
-        select(DailyUsage).where(DailyUsage.user_id == user.id, DailyUsage.day == day)
+    exists = session.scalar(
+        select(DailyUsage.user_id).where(DailyUsage.user_id == user.id, DailyUsage.day == day)
     )
-    if row is None:
-        row = DailyUsage(user_id=user.id, day=day, count=0)
-        session.add(row)
-    if row.count >= settings.daily_limit:
+    if exists is None:
+        try:
+            with session.begin_nested():
+                session.add(DailyUsage(user_id=user.id, day=day, count=0))
+                session.flush()
+        except IntegrityError:
+            pass  # another request created the row first
+    taken = session.execute(
+        update(DailyUsage)
+        .where(
+            DailyUsage.user_id == user.id,
+            DailyUsage.day == day,
+            DailyUsage.count < settings.daily_limit,
+        )
+        .values(count=DailyUsage.count + 1)
+    )
+    if taken.rowcount != 1:
         raise LimitReached
-    row.count += 1
-    session.flush()
-    return settings.daily_limit - row.count
+    session.expire_all()
+    return settings.daily_limit - used_today(session, settings, user, now)
+
+
+def refund(
+    session: Session, settings: Settings, user_id: int, accepted_at: datetime | None = None
+) -> None:
+    """Give one paper back (a job that failed). Applies to the day the job was accepted."""
+    day = today(settings, accepted_at)
+    session.execute(
+        update(DailyUsage)
+        .where(DailyUsage.user_id == user_id, DailyUsage.day == day, DailyUsage.count > 0)
+        .values(count=DailyUsage.count - 1)
+    )

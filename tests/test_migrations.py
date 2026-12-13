@@ -60,3 +60,31 @@ def test_papers_have_owner_and_no_pdf_blob_column():
     for table in Base.metadata.tables.values():
         for col in table.columns:
             assert "blob" not in col.name and col.name not in ("pdf", "pdf_bytes", "file_data")
+
+
+def test_pipeline_migration_steps_up_and_back_down():
+    engine = make_engine(make_settings())
+    with engine.connect() as conn:
+        cfg = _cfg(conn)
+        command.upgrade(cfg, "0001")
+        conn.commit()
+        before = {c["name"] for c in inspect(conn).get_columns("quote_spans")}
+        assert "is_translated" not in before
+        command.upgrade(cfg, "0002")
+        conn.commit()
+        insp = inspect(conn)
+        assert "is_translated" in {c["name"] for c in insp.get_columns("quote_spans")}
+        assert {"char_start", "char_end"} <= {c["name"] for c in insp.get_columns("paper_chunks")}
+        assert {"heading_original", "char_start"} <= {
+            c["name"] for c in insp.get_columns("paper_sections")
+        }
+        assert {"refunded", "stages_done", "attempts"} <= {
+            c["name"] for c in insp.get_columns("jobs")
+        }
+        command.downgrade(cfg, "0001")
+        conn.commit()
+        insp = inspect(conn)
+        assert "is_translated" not in {c["name"] for c in insp.get_columns("quote_spans")}
+        assert "stages_done" not in {c["name"] for c in insp.get_columns("jobs")}
+        command.downgrade(cfg, "base")
+        conn.commit()

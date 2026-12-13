@@ -1,0 +1,223 @@
+"""The pipeline, stage by stage. No database and no web here: the CLI and the web worker both
+call this, and each saves the state its own way after every stage (so a restart can resume).
+
+Stages, in order:
+  extract   text per page, headings, captions (scanned PDFs are refused)
+  language  detect the language of the paper
+  translate non-English only: page text and headings to English (gemma4:31b)
+  chunk     page-bounded chunks with their section
+  outline   one model call: the five-part story arc
+  memory    concepts, definitions, relations, and verified quote spans
+
+`--dry-run` runs extract, language and outline only, with at most one model call (gate G11).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from paperbrief.config import Settings
+from paperbrief.pipeline import chunk as chunking
+from paperbrief.pipeline import lang, memory, outline, pdfx, translate
+from paperbrief.pipeline.llm import LLM
+from paperbrief.pipeline.pdfx import Caption, Heading
+
+STAGES = ("extract", "language", "translate", "chunk", "outline", "memory")
+DRY_STAGES = ("extract", "language", "outline")
+
+
+@dataclass
+class PaperState:
+    pages: list[str] = field(default_factory=list)
+    headings: list[Heading] = field(default_factory=list)
+    captions: list[Caption] = field(default_factory=list)
+    title: str | None = None
+    meta: dict[str, Any] = field(default_factory=dict)
+    language: str = "en"
+    pages_en: list[str] | None = None  # set only when the paper was translated
+    gen_headings: list[Heading] = field(default_factory=list)  # English, offsets on gen pages
+    chunks: list[chunking.Chunk] = field(default_factory=list)
+    outline: dict[str, Any] | None = None
+    memory: memory.Memory = field(default_factory=memory.Memory)
+
+    @property
+    def translated(self) -> bool:
+        return self.pages_en is not None
+
+    @property
+    def gen_pages(self) -> list[str]:
+        """The English text that generation, chunks and quotes are checked against."""
+        return self.pages_en if self.pages_en is not None else self.pages
+
+
+@dataclass
+class Context:
+    settings: Settings
+    llm: LLM | None = None
+    pdf_path: Path | None = None
+    dry_run: bool = False
+    # Called with (stage, state) after each stage is finished, so it can be saved.
+    on_stage_done: Callable[[str, PaperState], None] | None = None
+    on_stage_start: Callable[[str], None] | None = None
+    timings: dict[str, float] = field(default_factory=dict)
+
+
+def _need_llm(ctx: Context) -> LLM:
+    if ctx.llm is None:
+        from paperbrief.pipeline.llm import LLMError
+
+        raise LLMError("The language model is not configured.")
+    return ctx.llm
+
+
+def _extract(state: PaperState, ctx: Context) -> None:
+    assert ctx.pdf_path is not None
+    ex = pdfx.extract(ctx.pdf_path, max_pages=ctx.settings.max_pages)
+    state.pages, state.headings, state.captions = ex.pages, ex.headings, ex.captions
+    state.title, state.meta = ex.title, ex.meta
+    state.gen_headings = list(ex.headings)
+
+
+def _language(state: PaperState, ctx: Context) -> None:
+    state.language = lang.detect_language(state.pages)
+
+
+def _translate(state: PaperState, ctx: Context) -> None:
+    if state.language == "en":
+        state.pages_en = None
+        state.gen_headings = list(state.headings)
+        return
+    llm, model = _need_llm(ctx), ctx.settings.model_translate
+    workers = ctx.settings.llm_concurrency
+    state.pages_en = translate.translate_pages(
+        state.pages, state.language, llm, model, workers=workers
+    )
+    english = translate.translate_headings(
+        [h.text for h in state.headings], state.language, llm, model
+    )
+    gen: list[Heading] = []
+    for h, text in zip(state.headings, english, strict=True):
+        src_len = max(1, len(state.pages[h.page_no - 1]))
+        scale = len(state.pages_en[h.page_no - 1]) / src_len
+        gen.append(Heading(h.ordinal, h.level, text, h.page_no, int(h.offset * scale)))
+    state.gen_headings = gen
+
+
+def _chunk(state: PaperState, ctx: Context) -> None:
+    state.chunks = chunking.build_chunks(state.gen_pages, state.gen_headings)
+
+
+def _outline(state: PaperState, ctx: Context) -> None:
+    note = ""
+    pages, heads = state.gen_pages, state.gen_headings
+    if ctx.dry_run and state.language != "en":
+        # A dry run makes one call only, so the outline reads the original language.
+        pages, heads = state.pages, state.headings
+        note = f"The paper is written in {lang.language_name(state.language)}. Answer in English.\n"
+    state.outline = outline.build_outline(
+        pages,
+        heads,
+        _need_llm(ctx),
+        ctx.settings.model_outline,
+        language_note=note,
+        retry=not ctx.dry_run,
+    )
+
+
+def _memory(state: PaperState, ctx: Context) -> None:
+    state.memory = memory.build_memory(
+        state.chunks,
+        state.gen_pages,
+        _need_llm(ctx),
+        ctx.settings.model_glossary,
+        workers=ctx.settings.llm_concurrency,
+    )
+
+
+RUNNERS: dict[str, Callable[[PaperState, Context], None]] = {
+    "extract": _extract,
+    "language": _language,
+    "translate": _translate,
+    "chunk": _chunk,
+    "outline": _outline,
+    "memory": _memory,
+}
+
+
+def stages_for(dry_run: bool) -> tuple[str, ...]:
+    return DRY_STAGES if dry_run else STAGES
+
+
+def run_pipeline(state: PaperState, ctx: Context, done: set[str] | None = None) -> PaperState:
+    """Run the stages that are not in `done`, saving through `ctx.on_stage_done` after each."""
+    done = set(done or ())
+    for stage in stages_for(ctx.dry_run):
+        if stage in done:
+            continue
+        if ctx.on_stage_start:
+            ctx.on_stage_start(stage)
+        started = time.monotonic()
+        RUNNERS[stage](state, ctx)
+        ctx.timings[stage] = round(time.monotonic() - started, 1)
+        done.add(stage)
+        if ctx.on_stage_done:
+            ctx.on_stage_done(stage, state)
+    return state
+
+
+# ------------------------------------------------------------------ JSON for the CLI's files
+
+
+def state_to_dict(state: PaperState) -> dict[str, Any]:
+    return {
+        "pages": state.pages,
+        "headings": [dataclasses.asdict(h) for h in state.headings],
+        "captions": [dataclasses.asdict(c) for c in state.captions],
+        "title": state.title,
+        "meta": state.meta,
+        "language": state.language,
+        "pages_en": state.pages_en,
+        "gen_headings": [dataclasses.asdict(h) for h in state.gen_headings],
+        "chunks": [dataclasses.asdict(c) for c in state.chunks],
+        "outline": state.outline,
+        "memory": {
+            "concepts": [dataclasses.asdict(c) for c in state.memory.concepts],
+            "relations": [dataclasses.asdict(r) for r in state.memory.relations],
+            "gate": state.memory.gate.to_dict(),
+        },
+    }
+
+
+def state_from_dict(data: dict[str, Any]) -> PaperState:
+    mem = data.get("memory") or {}
+    gate = mem.get("gate") or {}
+    return PaperState(
+        pages=data.get("pages", []),
+        headings=[Heading(**h) for h in data.get("headings", [])],
+        captions=[Caption(**c) for c in data.get("captions", [])],
+        title=data.get("title"),
+        meta=data.get("meta", {}),
+        language=data.get("language", "en"),
+        pages_en=data.get("pages_en"),
+        gen_headings=[Heading(**h) for h in data.get("gen_headings", [])],
+        chunks=[chunking.Chunk(**c) for c in data.get("chunks", [])],
+        outline=data.get("outline"),
+        memory=memory.Memory(
+            concepts=[
+                memory.ConceptItem(**{**c, "quote": memory.QuoteRef(**c["quote"])})
+                for c in mem.get("concepts", [])
+            ],
+            relations=[
+                memory.RelationItem(**{**r, "quote": memory.QuoteRef(**r["quote"])})
+                for r in mem.get("relations", [])
+            ],
+            gate=memory.GateReport(
+                **{k: gate[k] for k in ("checked", "passed", "repaired", "dropped") if k in gate}
+            ),
+        ),
+    )

@@ -41,6 +41,17 @@ class Settings(BaseSettings):
     model_quiz: str = Field("glm-5.4", validation_alias="PAPERBRIEF_MODEL_QUIZ")
     model_translate: str = Field("gemma4:31b", validation_alias="PAPERBRIEF_MODEL_TRANSLATE")
 
+    # Paper processing.
+    max_tokens: int = Field(16000, validation_alias="PAPERBRIEF_MAX_TOKENS")  # reasoning models
+    llm_timeout: float = Field(240.0, validation_alias="PAPERBRIEF_LLM_TIMEOUT")
+    llm_concurrency: int = Field(2, validation_alias="PAPERBRIEF_LLM_CONCURRENCY")
+    upload_dir: str = Field(
+        str(PROJECT_ROOT / "var" / "uploads"), validation_alias="PAPERBRIEF_UPLOAD_DIR"
+    )
+    max_upload_mb: int = Field(20, validation_alias="PAPERBRIEF_MAX_UPLOAD_MB")
+    max_pages: int = Field(60, validation_alias="PAPERBRIEF_MAX_PAGES")
+    run_worker: bool = Field(False, validation_alias="PAPERBRIEF_RUN_WORKER")
+
     # Database: DATABASE_URL (tests) or the DB_* parts (deployed, direct TLS, verify-full).
     database_url: str | None = Field(None, validation_alias="DATABASE_URL")
     db_host: str | None = Field(None, validation_alias="DB_HOST")

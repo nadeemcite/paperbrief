@@ -9,6 +9,8 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=%h/projects/paperbrief
 # Secrets live in .env (chmod 600, never in git); the app reads it itself.
+# The job queue worker runs inside the web process.
+Environment=PAPERBRIEF_RUN_WORKER=1
 ExecStart=%h/projects/paperbrief/.venv/bin/paperbrief serve --host 127.0.0.1 --port 8400
 Restart=always
 RestartSec=3

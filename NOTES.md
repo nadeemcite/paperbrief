@@ -38,10 +38,35 @@ Tests use SQLite and never touch the live database.
 - `/admin/status`: only for the admin email in `PAPERBRIEF_ADMIN_EMAILS`, 404 for everyone else. Shows phase progress from `var/status.json`.
 - Refresh phase progress: `scripts/update_status.sh <finished phase>` (runs pytest and ruff, records the commit; `var/` is git-ignored).
 
+## Phase 2: upload, job queue and pipeline core
+
+- Add a paper by PDF upload (ownership tick-box required) or by arXiv/DOI link (open access only, no Unpaywall, no user email sent anywhere). Links go through `SafeHttp`: https on 443 only, every resolved address must be public, connect to the checked IP, manual redirects, size and time caps.
+- Pipeline stages: fetch (links), extract, language, translate (non-English to English with `PAPERBRIEF_MODEL_TRANSLATE`), chunk, outline, memory (concepts, definitions, relations, quote spans). The original PDF is deleted as soon as extraction is saved; text, chunks, captions, metadata and the memory graph stay, private to the owner, and cascade on delete.
+- Quote gate (G1): a quote counts only if it appears verbatim in the source (letters and digits, Unicode-normalised, 25 to 700 characters). One repair call, then the quote is dropped. A concept without a verified quote is dropped. Quotes from translated papers carry a "translated" label.
+- Queue: a `jobs` table claimed with `FOR UPDATE SKIP LOCKED` (user jobs before sample jobs). Stages are checkpointed in `stages_done`, so a restart resumes where it stopped; running jobs are requeued at start-up (3 attempts).
+- Daily limit: 2 new papers per user per Asia/Bangkok day, counted when the upload is accepted. Duplicates, refused uploads and samples cost nothing; a failed job returns the allowance once.
+- Worker: runs inside the web process when `PAPERBRIEF_RUN_WORKER=1` (set in `deploy/paperbrief.service`). Uploads wait in `var/uploads` (`PAPERBRIEF_UPLOAD_DIR`) only until extraction finishes.
+- Progress: `/me/status` shows a progress bar and plain-language steps, updated by polling `/me/jobs.json` (no inline script or style, because of the CSP).
+- `max_tokens` defaults to 16000 (`PAPERBRIEF_MAX_TOKENS`) so reasoning models have room to think.
+- Embedding vector column has no fixed dimension and no index until Phase 5 picks the model.
+
+CLI:
+
+```bash
+paperbrief make paper.pdf -o out/            # whole pipeline, resumes an unfinished folder
+paperbrief make paper.pdf -o out/ --dry-run  # extract, language, outline only (at most 1 model call)
+paperbrief make paper.pdf -o out/ --resume
+paperbrief check out/                        # quote gate, secret scan, dry-run rules
+paperbrief worker                            # run the queue on its own
+paperbrief process-samples                   # queue and run the 3 samples
+```
+
+Known limits: a hostile PDF is bounded by page and size caps only (no per-page time limit); captions are not translated; a dry run on a non-English paper outlines the original text.
+
 ## Open points
 
 - Takedown contact shows a visible placeholder until `PAPERBRIEF_CONTACT_EMAIL` is set.
 - Google OAuth: origin and redirect URI whitelist and "In production" consent screen are unverified until the first real sign-in.
-- Embedding model and dimension for RAG are undecided.
+- Embedding model and dimension for RAG are decided in Phase 5 evals.
 - `HEAD` requests return 405.
 - No headless browser exists on this box, so the UI was checked through tests (structure, headers, CSP) and not visually.

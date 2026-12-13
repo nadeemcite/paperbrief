@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from paperbrief import __version__
 from paperbrief.config import Settings
 from paperbrief.db import check_database
+from paperbrief.ingest import job_view
 from paperbrief.models import Job, LibraryItem, Paper, PaperSource, User
 from paperbrief.usage import remaining, used_today
 
@@ -35,7 +36,16 @@ PHASES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "Served on the public URL with restart",
         ),
     ),
-    ("Phase 2: Ingest and pipeline", ("Upload and links", "Extraction", "Memory graph")),
+    (
+        "Phase 2: Ingest and pipeline",
+        (
+            "PDF upload and arXiv/DOI fetch",
+            "Text extraction, language detection and translation",
+            "Job queue with progress and the daily limit",
+            "Outline and paper memory graph",
+            "Verbatim quote gate and CLI make",
+        ),
+    ),
     ("Phase 3: Lessons", ("Slides", "Flash cards", "Quiz bank")),
     ("Phase 4: Polish and release", ("Evals", "CI", "Report")),
 )
@@ -99,8 +109,13 @@ def write_status_file(
 
 
 def user_status(session: Session, settings: Settings, user: User) -> dict:
-    jobs = session.scalars(
-        select(Job).where(Job.user_id == user.id).order_by(Job.created_at.desc()).limit(20)
+    rows = session.execute(
+        select(Job, Paper, PaperSource.kind)
+        .join(Paper, Paper.id == Job.paper_id, isouter=True)
+        .join(PaperSource, PaperSource.id == Job.source_id, isouter=True)
+        .where(Job.user_id == user.id)
+        .order_by(Job.created_at.desc(), Job.id.desc())
+        .limit(20)
     ).all()
     by_status = dict(
         session.execute(
@@ -110,19 +125,13 @@ def user_status(session: Session, settings: Settings, user: User) -> dict:
             .group_by(Paper.extract_status)
         ).all()
     )
-    pending_links = session.scalar(
-        select(func.count(PaperSource.id)).where(
-            PaperSource.user_id == user.id, PaperSource.status == "pending"
-        )
-    )
     return {
         "used_today": used_today(session, settings, user),
         "remaining_today": remaining(session, settings, user),
         "daily_limit": settings.daily_limit,
         "paper_count": sum(by_status.values()),
         "papers_by_status": by_status,
-        "pending_links": pending_links or 0,
-        "jobs": jobs,
+        "jobs": [job_view(j, p, kind) for j, p, kind in rows],
     }
 
 
@@ -138,6 +147,8 @@ def admin_status(session: Session, engine: Engine, settings: Settings) -> dict:
         "papers": session.scalar(select(func.count(Paper.id))) or 0,
         "queue": {s: queue.get(s, 0) for s in JOB_STATES},
         "queue_length": queue.get("queued", 0) + queue.get("running", 0),
+        "recent_jobs": _recent_jobs(session),
+        "worker_enabled": settings.run_worker,
         "api_key_set": settings.api_key is not None,
         "google_configured": bool(settings.google_client_id and settings.google_client_secret),
         "models": {
@@ -162,3 +173,32 @@ def format_uptime(seconds: int) -> str:
     if hours:
         return f"{hours}h {minutes}m"
     return f"{minutes}m"
+
+
+def _recent_jobs(session: Session, limit: int = 12) -> list[dict]:
+    """Recent jobs for the admin page. User paper titles are private, so only sample titles show."""
+    rows = session.execute(
+        select(Job, Paper.title, Paper.is_sample)
+        .join(Paper, Paper.id == Job.paper_id, isouter=True)
+        .order_by(Job.id.desc())
+        .limit(limit)
+    ).all()
+    out = []
+    for job, title, is_sample in rows:
+        usage = job.usage or {}
+        out.append(
+            {
+                "id": job.id,
+                "kind": job.kind,
+                "title": title if is_sample else "(private paper)",
+                "status": job.status,
+                "stage": job.stage,
+                "tokens": int(usage.get("prompt_tokens", 0))
+                + int(usage.get("completion_tokens", 0)),
+                "model_seconds": usage.get("seconds"),
+                "wall_seconds": usage.get("wall_seconds"),
+                "attempts": job.attempts,
+                "error": job.error,
+            }
+        )
+    return out

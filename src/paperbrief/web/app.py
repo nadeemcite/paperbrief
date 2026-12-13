@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from authlib.integrations.starlette_client import OAuth
@@ -17,7 +20,7 @@ from paperbrief.config import Settings, get_settings
 from paperbrief.db import make_engine, make_session_factory
 from paperbrief.web.deps import NeedLogin, redirect, render
 from paperbrief.web.routes import router
-from paperbrief.web.security import SecurityHeadersMiddleware
+from paperbrief.web.security import SecurityHeadersMiddleware, UploadSizeMiddleware
 
 PKG = Path(__file__).resolve().parent.parent
 SESSION_DAYS = 14
@@ -53,8 +56,38 @@ def create_app(
         raise RuntimeError("PAPERBRIEF_SECRET_KEY is not set (run scripts/deploy_env.sh)")
     engine = engine or make_engine(settings)
 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        stop = threading.Event()
+        thread = None
+        if settings.run_worker:
+            from paperbrief.worker import Worker
+
+            worker = Worker(settings, app.state.session_factory)
+            app.state.worker_wake = worker.wake
+            try:
+                worker.recover()
+                worker.enqueue_samples()
+            except Exception:
+                logging.getLogger("paperbrief").error("worker start-up check failed")
+            thread = threading.Thread(
+                target=worker.run_forever, args=(stop,), name="paperbrief-worker", daemon=True
+            )
+            thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            if thread is not None:
+                thread.join(timeout=5)
+
     app = FastAPI(
-        title="Paperbrief", version=__version__, docs_url=None, redoc_url=None, openapi_url=None
+        title="Paperbrief",
+        version=__version__,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
     )
     app.state.settings = settings
     app.state.engine = engine
@@ -65,6 +98,11 @@ def create_app(
     app.state.templates = templates
 
     # Added last = outermost. Sessions must wrap everything that reads request.session.
+    app.add_middleware(
+        UploadSizeMiddleware,
+        path="/add/upload",
+        max_bytes=settings.max_upload_mb * 1024 * 1024 + 64 * 1024,  # file plus form fields
+    )
     app.add_middleware(SecurityHeadersMiddleware, hsts=settings.cookie_secure)
     app.add_middleware(
         SessionMiddleware,

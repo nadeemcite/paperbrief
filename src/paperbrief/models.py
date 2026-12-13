@@ -119,7 +119,7 @@ class Paper(Base):
     license: Mapped[str | None] = mapped_column(String(64))  # e.g. "CC BY 4.0", "CC0"
     license_url: Mapped[str | None] = mapped_column(String(500))
     attribution: Mapped[str | None] = mapped_column(Text)
-    # pending | extracted | failed. The PDF file itself is never kept.
+    # pending | processing | ready | failed. The PDF file itself is never kept.
     extract_status: Mapped[str] = mapped_column(
         String(16), default="pending", server_default="pending"
     )
@@ -219,7 +219,9 @@ class PaperSection(Base):
     )
     ordinal: Mapped[int] = mapped_column(Integer)
     level: Mapped[int] = mapped_column(Integer, default=1)
-    heading: Mapped[str] = mapped_column(String(300))
+    heading: Mapped[str] = mapped_column(String(300))  # English (generation) wording
+    heading_original: Mapped[str | None] = mapped_column(String(300))  # set when translated
+    char_start: Mapped[int | None] = mapped_column(Integer)  # offset in the page's source text
     page_start: Mapped[int | None] = mapped_column(Integer)
     page_end: Mapped[int | None] = mapped_column(Integer)
 
@@ -238,6 +240,10 @@ class PaperChunk(Base):
     ordinal: Mapped[int] = mapped_column(Integer)
     page_start: Mapped[int | None] = mapped_column(Integer)
     page_end: Mapped[int | None] = mapped_column(Integer)
+    # A chunk never crosses a page. Offsets are into the generation text of that page
+    # (`text_en` when the paper was translated, otherwise `text`).
+    char_start: Mapped[int | None] = mapped_column(Integer)
+    char_end: Mapped[int | None] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text)
     token_count: Mapped[int | None] = mapped_column(Integer)
     text_sha256: Mapped[str] = mapped_column(String(64))
@@ -288,10 +294,14 @@ class QuoteSpan(Base):
     paper_id: Mapped[int] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"), index=True)
     chunk_id: Mapped[int | None] = mapped_column(ForeignKey("paper_chunks.id", ondelete="SET NULL"))
     page_no: Mapped[int] = mapped_column(Integer)
-    char_start: Mapped[int | None] = mapped_column(Integer)  # offset in paper_pages.text
+    # Offsets are into the generation text of the page (`text_en` if translated, else `text`).
+    char_start: Mapped[int | None] = mapped_column(Integer)
     char_end: Mapped[int | None] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text)
     text_sha256: Mapped[str] = mapped_column(String(64))
+    # True when the paper was translated: the quote is verbatim in our English text, not in
+    # the original language, and the UI labels it "translated".
+    is_translated: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class Concept(Base):
@@ -382,7 +392,10 @@ class Job(Base):
     __tablename__ = "jobs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # NULL for system jobs (processing the shared samples).
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     paper_id: Mapped[int | None] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"))
     source_id: Mapped[int | None] = mapped_column(
         ForeignKey("paper_sources.id", ondelete="SET NULL")
@@ -393,6 +406,12 @@ class Job(Base):
     stage: Mapped[str | None] = mapped_column(String(32))
     error: Mapped[str | None] = mapped_column(String(500))  # plain words, no internals
     counts_toward_limit: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    # The allowance used for this job was given back (failed jobs do not count).
+    refunded: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    stages_done: Mapped[list | None] = mapped_column(JSON)  # finished stage names, for resume
+    usage: Mapped[dict | None] = mapped_column(JSON)  # model calls, tokens and seconds per stage
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _now()
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

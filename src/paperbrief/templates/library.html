@@ -45,7 +45,10 @@
     <div class="chip-row">
       {% if paper.is_sample %}<span class="chip chip-warm">Sample</span>{% endif %}
       {% if paper.license %}<span class="chip chip-open">{{ paper.license }}</span>{% endif %}
-      {% if paper.extract_status != 'extracted' %}<span class="chip">Lesson coming soon</span>{% endif %}
+      {% if paper.extract_status == 'ready' %}<span class="chip chip-done">Ready</span>
+      {% elif paper.extract_status == 'failed' %}<span class="chip chip-failed">Needs attention</span>
+      {% else %}<span class="chip chip-running">Being prepared</span>{% endif %}
+      {% if paper.source_language and paper.source_language != 'en' %}<span class="chip">Translated from {{ paper.source_language }}</span>{% endif %}
     </div>
     <h3>{{ paper.title }}</h3>
     {% if paper.summary_line %}<p class="muted m0">{{ paper.summary_line }}</p>{% endif %}

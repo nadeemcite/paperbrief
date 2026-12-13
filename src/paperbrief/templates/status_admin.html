@@ -24,6 +24,19 @@
   {% endif %}
 </div>
 
+<div class="card mb1">
+  <h2>Job queue</h2>
+  <p class="small muted">Worker in this process: {{ 'on' if a.worker_enabled else 'off' }}. Queued {{ a.queue.queued }} · running {{ a.queue.running }} · done {{ a.queue.done }} · failed {{ a.queue.failed }}.</p>
+  {% if a.recent_jobs %}
+  <table>
+    <thead><tr><th>Job</th><th>Kind</th><th>Status</th><th>Step</th><th>Attempts</th><th>Tokens</th><th>Note</th></tr></thead>
+    <tbody>
+    {% for j in a.recent_jobs %}<tr><td>#{{ j.id }}</td><td>{{ j.kind }}</td><td>{{ j.status }}</td><td>{{ j.stage or '–' }}</td><td>{{ j.attempts }}</td><td>{{ j.tokens or '–' }}</td><td>{{ j.error or '' }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No jobs yet.</p>{% endif %}
+</div>
+
 <div class="card">
   <h2>Configuration</h2>
   <table>

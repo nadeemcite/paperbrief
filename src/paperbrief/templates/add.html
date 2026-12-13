@@ -3,39 +3,57 @@
 {% block content %}
 <div class="page-head"><h1>Add a paper</h1></div>
 
-{% if error %}<div class="flash flash-error" role="alert"><span>{{ error }}</span></div>{% endif %}
-
 <div class="card prose mb1">
   <h2>Before you add anything</h2>
   <p>{{ statement }}</p>
   <p class="small muted">Statement version {{ statement_version }}. We keep a record of your confirmation. See the <a href="/terms">Terms</a> and <a href="/privacy">Privacy notice</a>.</p>
+  <p class="small muted">You can add {{ daily_limit }} new papers a day. The allowance resets at midnight, Bangkok time. If a paper fails to process, the allowance is returned.</p>
 </div>
 
-<form class="card prose mb1" method="post" action="/add/link">
+<form class="card prose mb1" method="post" action="/add/link" data-consent-form>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <h2>From an arXiv or DOI link</h2>
+  {% if error and error_in == 'link' %}<div class="flash flash-error" role="alert"><span>{{ error }}</span></div>{% endif %}
   <div class="field">
     <label for="link">Link or id</label>
-    <input id="link" name="link" type="text" inputmode="url" maxlength="300" placeholder="https://arxiv.org/abs/2201.11903 or 10.1371/journal.pone.0015591" value="{{ form.get('link', '') }}" required>
+    <input id="link" name="link" type="text" inputmode="url" maxlength="300" placeholder="https://arxiv.org/abs/1706.03762 or 10.1371/journal.pone.0015591" value="{{ form.get('link', '') if error_in == 'link' else '' }}" required>
   </div>
   <div class="field">
-    <label for="basis">Why you may use this paper</label>
-    <select id="basis" name="basis" required>
+    <label for="basis-link">Why you may use this paper</label>
+    <select id="basis-link" name="basis" required>
       <option value="">Choose one…</option>
-      {% for key, label in bases.items() %}<option value="{{ key }}" {% if form.get('basis') == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      {% for key, label in bases.items() %}<option value="{{ key }}" {% if error_in == 'link' and form.get('basis') == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
   </div>
   <div class="check mb1">
-    <input id="confirm" type="checkbox" name="confirm" value="yes" data-consent-box>
-    <label for="confirm">I confirm the statement above.</label>
+    <input id="confirm-link" type="checkbox" name="confirm" value="yes" data-consent-box>
+    <label for="confirm-link">I confirm the statement above.</label>
   </div>
-  <button class="btn btn-primary" type="submit" data-consent-go>Save link</button>
-  <p class="small muted mt1">Papers are fetched and turned into lessons in the next update. Your link is saved now and stays in your status page until then.</p>
+  <button class="btn btn-primary" type="submit" data-consent-go>Fetch this paper</button>
+  <p class="small muted mt1">We only fetch papers that are openly available. If a paper is not open access, we will say so and you can upload your own copy instead.</p>
 </form>
 
-<div class="card prose">
+<form class="card prose" method="post" action="/add/upload" enctype="multipart/form-data" data-consent-form>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <h2>Upload a PDF</h2>
-  <p class="muted">Uploading is switched on together with paper processing in the next update. The same confirmation will be required, and the PDF file is deleted right after the text has been read.</p>
-  <button class="btn" type="button" disabled>Choose a PDF (soon)</button>
-</div>
+  {% if error and error_in == 'upload' %}<div class="flash flash-error" role="alert"><span>{{ error }}</span></div>{% endif %}
+  <p class="muted">Text PDFs up to {{ max_upload_mb }} MB and {{ max_pages }} pages. Scanned PDFs (pictures of pages) are not supported yet. Papers in other languages are translated to English, and their quotes are labelled as translated.</p>
+  <div class="field">
+    <label for="file">PDF file</label>
+    <input id="file" name="file" type="file" accept="application/pdf,.pdf" required>
+  </div>
+  <div class="field">
+    <label for="basis-upload">Why you may use this paper</label>
+    <select id="basis-upload" name="basis" required>
+      <option value="">Choose one…</option>
+      {% for key, label in bases.items() %}<option value="{{ key }}" {% if error_in == 'upload' and form.get('basis') == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="check mb1">
+    <input id="confirm-upload" type="checkbox" name="confirm" value="yes" data-consent-box>
+    <label for="confirm-upload">I confirm the statement above.</label>
+  </div>
+  <button class="btn btn-primary" type="submit" data-consent-go>Upload and process</button>
+  <p class="small muted mt1">Your PDF is deleted from our server as soon as its text has been read. We keep the text and what we learn from it, private to you, until you delete the paper.</p>
+</form>
 {% endblock %}

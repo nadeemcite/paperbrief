@@ -53,3 +53,54 @@ async def verify_csrf(request: Request) -> None:
         supplied = str(form.get("csrf_token") or "")
     if not expected or not hmac.compare_digest(expected, supplied):
         raise HTTPException(status_code=403, detail="Your session expired. Please reload the page.")
+
+
+class UploadSizeMiddleware:
+    """Refuse an oversized upload before it is read. Pure ASGI, so nothing is buffered first.
+
+    The browser sends a Content-Length for a form post. A body without one is refused, and a
+    body that sends more than it declared is cut off."""
+
+    def __init__(self, app, *, path: str, max_bytes: int) -> None:
+        self.app = app
+        self.path = path
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"] != self.path:
+            await self.app(scope, receive, send)
+            return
+        declared = dict(scope["headers"]).get(b"content-length")
+        if declared is None or not declared.isdigit():
+            await self._refuse(send, 411, "Length required.")
+            return
+        if int(declared) > self.max_bytes:
+            await self._refuse(send, 413, "That file is too large.")
+            return
+        seen = 0
+
+        async def limited():
+            nonlocal seen
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > self.max_bytes:
+                    return {"type": "http.disconnect"}
+            return message
+
+        await self.app(scope, limited, send)
+
+    @staticmethod
+    async def _refuse(send, status: int, text: str) -> None:
+        body = text.encode()
+        await send(
+            {
+                "type": "http.response.start",
+                "status": status,
+                "headers": [
+                    (b"content-type", b"text/plain; charset=utf-8"),
+                    (b"content-length", str(len(body)).encode()),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})

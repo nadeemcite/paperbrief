@@ -848,3 +848,171 @@ html.js [data-reveal].in {
     margin-left: 0;
   }
 }
+
+/* ---- Phase 2: jobs, progress, outline, concepts ---- */
+.job-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.job-head h3 {
+  margin: 0;
+}
+.job-bar {
+  display: block;
+  width: 100%;
+  height: 12px;
+  margin: 12px 0;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-2);
+  appearance: none;
+}
+.job-bar::-webkit-progress-bar {
+  background: var(--surface-2);
+}
+.job-bar::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--primary), var(--accent));
+  border-radius: 999px;
+  transition: width var(--t-slow) var(--ease);
+}
+.job-bar::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--primary), var(--accent));
+  border-radius: 999px;
+}
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.step {
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  background: var(--surface-2);
+  color: var(--ink-soft);
+}
+.step-done {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.step-done::before {
+  content: "✓ ";
+}
+.step-active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 650;
+}
+.step-skipped {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.step-failed {
+  background: var(--error-soft);
+  color: var(--error);
+}
+.job-error {
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--error-soft);
+  color: var(--error);
+}
+.chip-done,
+.chip-ready {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.chip-failed {
+  background: var(--error-soft);
+  color: var(--error);
+}
+.chip-running,
+.chip-queued {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.notice {
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+}
+.arc {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+.arc-part {
+  padding: 14px 18px;
+  border-left: 4px solid var(--primary);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.arc-part h3,
+.arc-part p {
+  margin: 4px 0;
+}
+.arc-tag {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+.concepts {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+}
+.concept dt {
+  font-weight: 700;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.concept dd {
+  margin: 4px 0 0;
+}
+.quote {
+  margin: 8px 0 0;
+  padding: 8px 14px;
+  border-left: 3px solid var(--accent);
+  color: var(--ink-soft);
+  font-style: italic;
+}
+.quote footer {
+  font-style: normal;
+  font-size: 0.82rem;
+  margin-top: 4px;
+}
+.relations {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+.rel-word {
+  color: var(--primary);
+  font-weight: 650;
+}
+.toc {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+}
+.toc-l2 {
+  padding-left: 18px;
+}
+.toc-l3 {
+  padding-left: 36px;
+}
