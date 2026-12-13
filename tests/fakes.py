@@ -276,23 +276,73 @@ class FakeLLM:
                 "unsure": ["Not sure which year this started."] if part == "problem" else [],
             },
         ]
+        flow = {
+            "type": "flow",
+            "caption": "How it goes, step by step.",
+            "nodes": [
+                {"label": "Freeze", "detail": "Keep the weights.", "icon": "lock"},
+                {"label": "Add", "detail": "Small adapter matrices.", "icon": "layers"},
+                {"label": "Merge", "detail": "Fold them back in.", "icon": "gear"},
+            ],
+        }
+        scenario = {
+            "type": "scenario",
+            "caption": "Old way and the wish.",
+            "before": {
+                "label": "Old way",
+                "steps": ["Copy the model", "Train everything", "Run out of memory"],
+                "outcome": "Slow and costly",
+                "level": 20,
+                "problem_at": 2,
+            },
+            "after": {
+                "label": "New way",
+                "steps": ["Freeze the model", "Train a few weights", "Done on one GPU"],
+                "outcome": "Small and cheap",
+                "level": 85,
+            },
+            "metric": "Cost",
+        }
+        numbers = list(dict.fromkeys(re.findall(r"\b\d+(?:\.\d+)?\b", text)))[:3]
         if part == "before":
             slides.append(
                 {
-                    "kind": "compare",
+                    "kind": "text",
                     "heading": "The old way and the wish",
+                    "hook": "What went wrong before?",
                     "body": "Full tuning against what people wanted.",
-                    "before": {"label": "Old way", "points": ["Needs lots of memory"]},
-                    "after": {"label": "Wish", "points": ["Small and cheap"]},
+                    "visuals": [scenario],
                     "claims": [claim(2)],
                 }
             )
         if part == "story":
+            visuals: list[dict] = [
+                {
+                    "type": "timeline",
+                    "caption": "How the idea grew.",
+                    "events": [
+                        {"when": "Before", "label": "Full tuning", "detail": "Everything trained."},
+                        {"when": "Then", "label": "Adapters", "detail": "A few weights trained."},
+                        {"when": "Now", "label": "Merged", "detail": "Folded back in."},
+                    ],
+                }
+            ]
+            if len(numbers) >= 2:
+                visuals.append(
+                    {
+                        "type": "chart",
+                        "caption": "Numbers from the paper.",
+                        "shape": "bars",
+                        "title": "Stated numbers",
+                        "items": [{"label": f"Number {n}", "value": float(n)} for n in numbers],
+                    }
+                )
             slides.append(
                 {
                     "kind": "quote",
                     "heading": "The key sentence",
                     "body": "This is the sentence the whole paper rests on.",
+                    "visuals": visuals,
                     "claims": [claim(3)],
                 }
             )
@@ -300,23 +350,40 @@ class FakeLLM:
             slides.extend(
                 [
                     {
-                        "kind": "steps",
+                        "kind": "text",
                         "heading": "How Gentle Tuning works",
+                        "hook": "Can a model learn by changing almost nothing?",
                         "body": "Three steps.",
-                        "tokens": ["freeze", "the", "network"],
-                        "steps": [
-                            {"label": "Freeze", "detail": "Keep the weights.", "highlight": [0]},
-                            {"label": "Add", "detail": "Small adapter matrices.", "highlight": [2]},
-                            {"label": "Merge", "detail": "Fold them back in.", "highlight": [0, 2]},
+                        "visuals": [
+                            flow,
+                            {
+                                "type": "anatomy",
+                                "caption": "The parts.",
+                                "center": "Gentle Tuning",
+                                "parts": [
+                                    {"label": "Frozen weights", "note": "Never change."},
+                                    {"label": "Adapters", "note": "The only part trained."},
+                                ],
+                            },
                         ],
                         "claims": [claim(2)],
                     },
                     {
-                        "kind": "compare",
+                        "kind": "text",
                         "heading": "Without and with adapters",
                         "body": "What changes.",
-                        "before": {"label": "Without", "points": ["Train everything"]},
-                        "after": {"label": "With", "points": ["Train the adapters only"]},
+                        "visuals": [
+                            {
+                                "type": "simulator",
+                                "caption": "Try the dial.",
+                                "knob": {"label": "Adapter size", "low": "Tiny", "high": "Large"},
+                                "meters": [
+                                    {"label": "Memory used", "at_low": 10, "at_high": 90},
+                                    {"label": "Quality", "at_low": 60, "at_high": 95},
+                                ],
+                                "readout": ["Tiny: cheap", "Large: costly"],
+                            }
+                        ],
                         "claims": [claim(3)],
                     },
                     {

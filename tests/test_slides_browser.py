@@ -216,3 +216,173 @@ def test_without_javascript_the_slides_read_as_a_page_not_a_pile(browser, live):
         )
     finally:
         ctx.close()
+
+
+# ---------------------------------------------------------------- the redesign (Phase 3 rework)
+
+OVERFLOW = """() => [...document.querySelectorAll('[data-slide]')].map(s => ({
+  n: s.dataset.index, kind: s.dataset.kind, over: s.scrollHeight - s.clientHeight}))"""
+
+
+def slide_of(page, viz_type):
+    """The 1-based number of the first slide that carries this kind of illustration."""
+    n = page.evaluate(
+        "(t) => { const f = document.querySelector(`[data-viz='${t}']`);"
+        " return f ? Number(f.closest('[data-slide]').dataset.index) + 1 : 0 }",
+        viz_type,
+    )
+    assert n, f"the test deck has no {viz_type} illustration"
+    return n
+
+
+def open_slide(page, live, n):
+    page.goto(f"{live['base']}/papers/{live['paper_id']}/slides#s{n}")
+    page.wait_for_selector("[data-player][data-ready]")
+    page.wait_for_timeout(900)
+
+
+def test_every_slide_fits_the_desktop_window_without_scrolling(browser, live):
+    ctx, page, problems = open_deck(browser, live, VIEWPORTS["desktop"])
+    try:
+        page.wait_for_selector("[data-player][data-ready]")
+        page.wait_for_timeout(900)
+        total = page.locator("[data-slide]").count()
+        for i in range(total):
+            if i:
+                page.keyboard.press("ArrowRight")
+                page.wait_for_timeout(750)
+            m = page.evaluate(
+                "() => { const s = document.querySelector('.slide.is-active');"
+                " const st = document.querySelector('[data-stage]');"
+                " return {over: s.scrollHeight - s.clientHeight, top: s.scrollTop,"
+                " stage: st.getBoundingClientRect().bottom, bar: "
+                "document.querySelector('.player-bar').getBoundingClientRect().bottom,"
+                " inner: innerHeight, y: scrollY} }"
+            )
+            assert m["over"] <= 1, f"slide {i + 1} is taller than its stage by {m['over']}px"
+            assert m["top"] == 0 and m["y"] == 0
+            assert m["bar"] <= m["inner"] + 1, "the Back/Next bar fell below the window"
+        assert problems == [], problems
+    finally:
+        ctx.close()
+
+
+def test_changing_slide_scrolls_back_to_the_top_on_a_phone(browser, live):
+    ctx, page, problems = open_deck(browser, live, VIEWPORTS["mobile"])
+    try:
+        page.wait_for_selector("[data-player][data-ready]")
+        page.wait_for_timeout(900)
+        n = slide_of(page, "flow")
+        open_slide(page, live, n)
+        # Scroll the slide itself and the page, then go on: the next slide starts at its top.
+        page.evaluate("document.querySelector('.slide.is-active').scrollTop = 400")
+        page.evaluate("window.scrollTo(0, 150)")
+        page.click(".player-bar [data-next]")
+        page.wait_for_timeout(800)
+        assert page.evaluate("document.querySelector('.slide.is-active').scrollTop") == 0
+        top = page.evaluate("document.querySelector('[data-player]').getBoundingClientRect().top")
+        assert top >= -1, "the top of the player is scrolled out of view"
+        assert problems == [], problems
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("device", ["desktop", "mobile"])
+def test_the_illustrations_are_drawn_and_move(browser, live, device):
+    ctx, page, problems = open_deck(browser, live, VIEWPORTS[device])
+    try:
+        page.wait_for_selector("[data-player][data-ready]")
+        page.wait_for_timeout(900)
+        kinds = page.evaluate(
+            "[...document.querySelectorAll('[data-viz]')].map(f => f.dataset.viz)"
+        )
+        assert {"flow", "scenario", "simulator"} <= set(kinds), kinds
+        # Every figure was built into a drawing, and the plain-text copy is hidden from view.
+        assert page.evaluate(
+            "[...document.querySelectorAll('[data-viz]')].every(f => f.hasAttribute('data-ready'))"
+        )
+        n = slide_of(page, "flow")
+        open_slide(page, live, n)
+        first = page.evaluate("document.querySelector('.slide.is-active svg').innerHTML")
+        assert "<g" in first or "<line" in first
+        page.wait_for_timeout(1500)
+        later = page.evaluate("document.querySelector('.slide.is-active svg').innerHTML")
+        assert first != later, "the flow diagram did not animate"
+        caption = page.locator(".slide.is-active [data-viz-cap]").first.inner_text()
+        assert caption.strip()
+        # Pause really stops it, and Play starts it again.
+        page.locator(".slide.is-active [data-viz-toggle]").first.click()
+        frozen = page.evaluate("document.querySelector('.slide.is-active svg').innerHTML")
+        page.wait_for_timeout(900)
+        assert frozen == page.evaluate("document.querySelector('.slide.is-active svg').innerHTML")
+        # The simulator is drawn on a canvas, and it has pixels on it.
+        open_slide(page, live, slide_of(page, "simulator"))
+        page.wait_for_timeout(2500)
+        inked = page.evaluate(
+            "() => { const c = document.querySelector('.slide.is-active canvas');"
+            " const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;"
+            " let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n }"
+        )
+        assert inked > 500, "the canvas is blank"
+        assert problems == [], problems
+    finally:
+        ctx.close()
+
+
+def test_the_simulator_slider_changes_the_picture_and_the_words(browser, live):
+    ctx, page, problems = open_deck(browser, live, VIEWPORTS["desktop"])
+    try:
+        page.wait_for_selector("[data-player][data-ready]")
+        open_slide(page, live, slide_of(page, "simulator"))
+        slider = page.locator(".slide.is-active input[type=range]")
+        assert slider.count() == 1
+        page.wait_for_timeout(4800)  # the demonstration sweep ends and leaves the knob alone
+        slider.fill("2")
+        page.wait_for_timeout(500)
+        low_text = page.locator(".slide.is-active [data-viz-cap]").first.inner_text()
+        low_px = page.evaluate("document.querySelector('.slide.is-active canvas').toDataURL()")
+        slider.fill("98")
+        page.wait_for_timeout(900)
+        high_text = page.locator(".slide.is-active [data-viz-cap]").first.inner_text()
+        high_px = page.evaluate("document.querySelector('.slide.is-active canvas').toDataURL()")
+        assert low_px != high_px, "moving the slider did not change the meters"
+        assert low_text != high_text, "moving the slider did not change the sentence"
+        assert problems == [], problems
+    finally:
+        ctx.close()
+
+
+def test_reduced_motion_shows_the_finished_picture_and_holds_still(browser, live):
+    ctx = browser.new_context(viewport=VIEWPORTS["desktop"], reduced_motion="reduce")
+    page = ctx.new_page()
+    try:
+        page.goto(live["base"] + "/login")
+        page.fill("form[action='/dev-login'] input[name=email]", EMAIL)
+        page.click("form[action='/dev-login'] button")
+        with live["factory"]() as s:
+            user = s.query(User).filter(User.email == EMAIL).one()
+            s.add(LibraryItem(user_id=user.id, paper_id=live["paper_id"]))
+            s.commit()
+        page.goto(f"{live['base']}/papers/{live['paper_id']}/slides")
+        page.wait_for_selector("[data-player][data-ready]")
+        open_slide(page, live, slide_of(page, "flow"))
+        a = page.evaluate("document.querySelector('.slide.is-active svg').innerHTML")
+        page.wait_for_timeout(1500)
+        b = page.evaluate("document.querySelector('.slide.is-active svg').innerHTML")
+        assert a == b, "an illustration moved although reduced motion is on"
+        assert "<line" in a or "<path" in a, "the still picture is empty"
+    finally:
+        ctx.close()
+
+
+def test_the_stage_is_one_screen_tall_and_the_site_header_scrolls_away(browser, live):
+    ctx, page, problems = open_deck(browser, live, VIEWPORTS["mobile"])
+    try:
+        page.wait_for_selector("[data-player][data-ready]")
+        page.wait_for_timeout(700)
+        position = page.evaluate("getComputedStyle(document.querySelector('.header')).position")
+        assert position != "sticky", "the site header would cover the top of a slide"
+        stage = page.locator("[data-stage]").bounding_box()
+        assert stage and stage["height"] >= 420
+    finally:
+        ctx.close()

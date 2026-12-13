@@ -219,16 +219,29 @@ def worker(
 
 
 @app.command("process-samples")
-def process_samples() -> None:
+def process_samples(
+    redo_slides: bool = typer.Option(
+        False,
+        "--redo-slides",
+        help="Drop the sample papers' story slides and make them again (after a slide redesign).",
+    ),
+) -> None:
     """Run the three sample papers through the real pipeline and print time and tokens."""
-    from sqlalchemy import select
+    from sqlalchemy import delete, select
 
     from paperbrief.db import make_engine, make_session_factory, session_scope
-    from paperbrief.models import Job, Paper
+    from paperbrief.models import Artifact, Job, Paper
     from paperbrief.worker import Worker
 
     settings = get_settings()
     factory = make_session_factory(make_engine(settings))
+    if redo_slides:
+        with session_scope(factory) as db:
+            ids = list(db.scalars(select(Paper.id).where(Paper.owner_user_id.is_(None))))
+            gone = db.execute(
+                delete(Artifact).where(Artifact.kind == "slides", Artifact.paper_id.in_(ids))
+            ).rowcount
+        console.print(f"dropped {gone} old sample slide deck(s)")
     w = Worker(settings, factory)
     w.recover()
     console.print(f"queued {w.enqueue_samples()} sample job(s)")

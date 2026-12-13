@@ -16,6 +16,7 @@ from paperbrief.config import Settings
 from paperbrief.consent import BASES, STATEMENT, STATEMENT_VERSION, ConsentError
 from paperbrief.ingest import IngestError
 from paperbrief.models import Paper, User
+from paperbrief.pipeline import slides as slides_mod
 from paperbrief.samples import seed_user_samples
 from paperbrief.status import admin_status, format_uptime, health, user_status
 from paperbrief.web.deps import (
@@ -274,7 +275,9 @@ def paper_slides(
             paper=paper,
             slides=store.slides_state(db, paper),
         )
-    return render(request, "slides.html", user=user, paper=paper, deck=art.content)
+    return render(
+        request, "slides.html", user=user, paper=paper, deck=slides_mod.present(art.content)
+    )
 
 
 @router.post("/papers/{paper_id}/slides/retry", dependencies=csrf)

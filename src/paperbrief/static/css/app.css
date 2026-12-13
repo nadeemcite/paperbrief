@@ -1069,12 +1069,23 @@ html.js [data-reveal].in {
   justify-content: space-between;
 }
 .player-back {
+  flex: 1 1 220px;
+  min-width: 0;
+  white-space: nowrap;
   font-weight: 600;
   text-decoration: none;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+@media (min-width: 860px) {
+  .player-top {
+    flex-wrap: nowrap;
+  }
+  .sections {
+    flex: none;
+  }
 }
 .sections {
   display: flex;
@@ -1115,39 +1126,63 @@ html.js [data-reveal].in {
   outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
+/* One padding rule for every slide, with room for phone notches. */
 .slide {
-  padding: clamp(18px, 4vw, 44px);
+  --k: 1; /* type and spacing scale; the player turns it down for a slide that would not fit */
+  --pad: clamp(14px, 2.2vw, 28px);
+  padding: var(--pad);
+  padding-left: max(var(--pad), env(safe-area-inset-left));
+  padding-right: max(var(--pad), env(safe-area-inset-right));
   border-bottom: 1px solid var(--line);
 }
 .slide:last-child {
   border-bottom: 0;
 }
 .slide-inner {
-  max-width: 820px;
+  max-width: 1120px;
   margin: 0 auto;
+  min-height: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  gap: 12px;
   align-content: start;
+}
+.slide-title .slide-inner,
+.slide-recap .slide-inner {
+  max-width: 820px;
+  align-content: center;
+  gap: 14px;
 }
 .slide-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
+.slide.is-tight {
+  --k: 0.9;
+}
+.slide.is-tighter {
+  --k: 0.8;
+}
+.slide-copy {
+  display: grid;
+  gap: calc(10px * var(--k));
+  align-content: start;
+  min-width: 0;
+}
 .slide-h {
   font-family: var(--font-display);
-  font-size: clamp(1.45rem, 3.2vw, 2.2rem);
+  font-size: calc(var(--k) * clamp(1.35rem, 2.5vw, 1.95rem));
   line-height: 1.15;
   margin: 0;
   text-wrap: balance;
 }
 .slide-title .slide-h {
-  font-size: clamp(1.8rem, 4.6vw, 3rem);
+  font-size: clamp(1.6rem, min(4.6vw, 7.2vh), 3rem);
 }
 .slide-body {
-  font-size: clamp(1.02rem, 1.9vw, 1.25rem);
-  line-height: 1.55;
+  font-size: calc(var(--k) * clamp(0.98rem, 1.45vw, 1.12rem));
+  line-height: 1.45;
   margin: 0;
   max-width: 62ch;
 }
@@ -1155,8 +1190,8 @@ html.js [data-reveal].in {
   margin: 0;
   padding-left: 1.2em;
   display: grid;
-  gap: 6px;
-  font-size: clamp(1rem, 1.8vw, 1.15rem);
+  gap: calc(4px * var(--k));
+  font-size: calc(var(--k) * clamp(0.92rem, 1.35vw, 1.04rem));
 }
 .tips {
   margin: 0;
@@ -1172,17 +1207,40 @@ html.js [data-reveal].in {
   gap: 8px;
   font-size: 1.05rem;
 }
+.hook {
+  margin: 0;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-weight: 600;
+  color: var(--primary);
+  font-size: calc(var(--k) * clamp(0.92rem, 1.4vw, 1.05rem));
+}
+.hook > span {
+  flex: none;
+  width: 1.5em;
+  height: 1.5em;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-ink);
+  font-size: 0.85em;
+  line-height: 1;
+  transform: translateY(0.1em);
+}
 .example {
   background: var(--accent-soft);
   border-left: 4px solid var(--accent);
   border-radius: var(--radius-sm);
-  padding: 10px 14px;
+  padding: calc(8px * var(--k)) 12px;
+  font-size: calc(var(--k) * 0.93rem);
 }
 .example p {
   margin: 2px 0 0;
 }
 .example-tag {
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1191,22 +1249,35 @@ html.js [data-reveal].in {
 /* quote cards: the paper's own words, with a highlighter that sweeps in */
 .qcard {
   margin: 0;
-  padding: 16px 18px;
+  padding: 12px 16px;
   background: var(--primary-soft);
   border-radius: var(--radius);
   border: 1px solid var(--line);
 }
+.slide-quotes .qcard + .qcard {
+  margin-top: 0;
+}
+.slide-quotes {
+  display: grid;
+  gap: calc(10px * var(--k));
+  align-content: center;
+  min-width: 0;
+  min-height: 0;
+}
+.qcard + .qcard {
+  margin-top: 8px;
+}
 .qcard blockquote {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   font-family: var(--font-display);
-  font-size: 1.1rem;
-  line-height: 1.5;
+  font-size: 1.02rem;
+  line-height: 1.45;
 }
 .qcard-big blockquote {
-  font-size: clamp(1.2rem, 2.6vw, 1.7rem);
+  font-size: calc(var(--k) * clamp(1.1rem, 2.1vw, 1.5rem));
 }
 .qcard figcaption {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--ink-soft);
   display: grid;
   gap: 2px;
@@ -1222,166 +1293,362 @@ html.js [data-reveal].in {
   box-decoration-break: clone;
   padding: 0 2px;
 }
+.proof {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding: 6px 12px;
+}
+.proof > summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+}
+.proof[open] > summary {
+  margin-bottom: 6px;
+}
 
 /* the "Unsure" box: anything the paper does not clearly back up */
 .unsure {
   border: 1px dashed var(--accent);
   background: var(--surface-2);
   border-radius: var(--radius-sm);
-  padding: 10px 14px;
-  font-size: 0.9rem;
+  padding: 8px 12px;
+  font-size: 0.88rem;
 }
-.unsure-h {
-  display: block;
-  margin-bottom: 4px;
+.unsure > summary {
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 24px;
+}
+.unsure[open] > summary {
+  margin-bottom: 2px;
+}
+.unsure-n {
+  font-weight: 500;
+  color: var(--ink-soft);
 }
 .unsure ul {
   margin: 0;
   padding-left: 1.2em;
 }
 
-/* animated illustrations */
-.demo {
+/* ---------- animated illustrations (drawn by static/js/viz.js) ---------- */
+.slide-viz {
+  display: grid;
+  gap: calc(8px * var(--k));
+  min-width: 0;
+  min-height: 0;
+  grid-auto-rows: minmax(0, 1fr);
+}
+.viz {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+.viz-box {
+  position: relative;
+  min-height: calc(var(--k) * 150px);
   border: 1px solid var(--line);
-  background: var(--surface-2);
   border-radius: var(--radius);
-  padding: 12px 14px 14px;
-  display: grid;
-  gap: 10px;
+  background: var(--surface-2);
+  overflow: hidden;
 }
-.demo-head {
+.v-svg,
+.v-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.viz-simulator .v-canvas {
+  height: calc(100% - 52px);
+}
+.viz-foot {
   display: flex;
-  gap: 8px;
+  gap: 4px 10px;
+  align-items: flex-start;
+  justify-content: space-between;
+  min-height: 2.7em;
+}
+.viz-cap {
+  margin: 0;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 2px 10px;
+  border-left: 3px solid var(--accent);
+  color: var(--ink);
+  font-size: calc(var(--k) * 0.86rem);
+  line-height: 1.3;
+}
+.viz-tools {
+  flex: none;
+  display: flex;
+  gap: 4px;
   align-items: center;
-  flex-wrap: wrap;
 }
-.tokens {
+.viz-tools .chip {
+  font-size: 0.72rem;
+}
+.viz-tools .btn {
+  min-height: 28px;
+  padding: 1px 9px;
+  font-size: 0.78rem;
+}
+.viz-text {
   margin: 0;
-  font-family: var(--font-mono);
-  font-size: 0.95rem;
-  line-height: 2;
+  padding-left: 1.2em;
+  color: var(--ink-soft);
+  font-size: 0.88rem;
 }
-.tok {
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  transition: background-color var(--t-mid) var(--ease), transform var(--t-mid) var(--ease);
-}
-.tok.is-hl {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  transform: translateY(-2px);
-}
-.flow {
-  list-style: none;
-  margin: 0;
+.viz[data-ready] .viz-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
   padding: 0;
-  display: grid;
-  gap: 8px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
-.flow-step {
-  display: grid;
-  grid-template-columns: 34px 1fr;
-  gap: 10px;
-  align-items: start;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  opacity: 0.55;
-  transform: translateX(0);
-  transition: opacity var(--t-slow) var(--ease), transform var(--t-slow) var(--ease),
-    border-color var(--t-mid) var(--ease);
+html:not(.js) .viz-box,
+html:not(.js) .viz-tools .btn {
+  display: none;
 }
-.flow-step p {
-  margin: 2px 0 0;
+.sim-knob {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 34px;
+  height: 18px;
+  font-size: 0.82rem;
+  font-weight: 600;
   color: var(--ink-soft);
-  font-size: 0.93rem;
+  text-align: center;
 }
-.flow-step.is-done {
-  opacity: 0.85;
-}
-.flow-step.is-on {
-  opacity: 1;
-  transform: translateX(6px);
-  border-color: var(--primary);
-}
-.flow-num {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
+.sim-row {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 34px;
   display: grid;
-  place-items: center;
-  background: var(--primary-soft);
-  color: var(--primary);
-  font-weight: 700;
-}
-.flow-step.is-on .flow-num {
-  background: var(--primary);
-  color: var(--primary-ink);
-}
-html:not(.js) .flow-step {
-  opacity: 1;
-}
-
-.cmp {
-  --split: 50%;
-  display: grid;
-  grid-template-columns: minmax(110px, var(--split)) minmax(110px, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 10px;
-  transition: grid-template-columns var(--t-fast) linear;
-}
-.cmp-pane {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 10px 14px;
-}
-.cmp-pane h3 {
-  margin: 0 0 6px;
-  font-size: 1rem;
-}
-.cmp-pane ul {
-  margin: 0;
-  padding-left: 1.1em;
-  display: grid;
-  gap: 4px;
-}
-.cmp-before {
-  border-top: 4px solid var(--error);
-}
-.cmp-after {
-  border-top: 4px solid var(--success);
-}
-.cmp-label {
-  display: grid;
-  gap: 4px;
-  font-size: 0.85rem;
+  align-items: center;
+  font-size: 0.8rem;
   color: var(--ink-soft);
 }
-.cmp-label input {
+.sim-row input {
   width: 100%;
   accent-color: var(--primary);
   min-height: 28px;
 }
-html:not(.js) .cmp-label {
-  display: none;
+
+/* the SVG pieces: colours come from the same tokens as the rest of the site */
+.v-svg text,
+.v-svg tspan {
+  font-family: var(--font-body);
+}
+.v-bad {
+  --c: var(--error);
+}
+.v-good {
+  --c: var(--success);
+}
+.v-edge {
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.v-arrow {
+  fill: var(--ink-soft);
+}
+.v-node,
+.v-node-rect {
+  fill: var(--surface);
+  stroke: var(--primary);
+  stroke-width: 2.5;
+}
+.v-node-g.is-on .v-node,
+.is-hub .v-node-rect {
+  fill: var(--primary-soft);
+}
+.v-node-g.is-done .v-node {
+  stroke: var(--success);
+}
+.is-hub .v-node-rect {
+  stroke-width: 3.5;
+}
+.v-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-dasharray: 5 5;
+}
+.v-icon {
+  fill: none;
+  stroke: var(--primary);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.v-num,
+.v-badge-n {
+  fill: var(--primary);
+  font-weight: 700;
+}
+.v-badge-n {
+  fill: var(--primary-ink);
+}
+.v-label,
+.v-step {
+  fill: var(--ink);
+  font-weight: 600;
+}
+.v-step {
+  font-weight: 500;
+}
+.v-packet {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.v-lane {
+  fill: var(--surface);
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+.v-lane-label {
+  fill: var(--c);
+  font-weight: 700;
+}
+.v-track {
+  stroke: var(--line);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.v-track-on {
+  stroke: var(--c, var(--primary));
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.v-mark {
+  fill: var(--surface);
+  stroke: var(--line);
+  stroke-width: 2;
+}
+.v-mark.is-on {
+  fill: var(--c);
+  stroke: var(--c);
+}
+.v-mark.is-stuck {
+  fill: var(--error);
+  stroke: var(--error);
+}
+.v-mark-n {
+  fill: var(--ink-soft);
+  font-weight: 700;
+}
+.v-mark.is-on + .v-mark-n {
+  fill: var(--surface);
+}
+.v-runner {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.v-metric {
+  fill: var(--ink-soft);
+}
+.v-bar-bg {
+  fill: var(--surface-2);
+}
+.v-bar {
+  fill: var(--c);
+}
+.v-outcome {
+  fill: var(--c);
+  font-weight: 700;
+}
+.v-block {
+  fill: var(--primary-soft);
+  stroke: var(--primary);
+  stroke-width: 3;
+}
+.v-block.is-on {
+  stroke: var(--accent);
+}
+.v-block-label {
+  fill: var(--ink);
+  font-weight: 700;
+}
+.v-end {
+  fill: var(--accent);
+}
+.v-badge {
+  fill: var(--primary);
+}
+.v-edge-label {
+  fill: var(--ink-soft);
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--surface-2);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+.v-when {
+  fill: var(--primary);
+  font-weight: 700;
+}
+.v-dot {
+  fill: var(--surface);
+  stroke: var(--line);
+  stroke-width: 3;
+}
+.v-dot.is-on {
+  fill: var(--success);
+  stroke: var(--success);
+}
+.v-pager {
+  fill: var(--line);
+}
+.v-pager.is-on {
+  fill: var(--primary);
 }
 
-/* the player: one slide at a time once JavaScript is ready */
+/* ---------- the player: one slide at a time once JavaScript is ready ---------- */
+.has-player .header {
+  position: static;
+}
+.has-player main {
+  padding: 14px 0 0;
+}
 .player[data-ready] .stage {
-  /* sized to the window so the stage and the buttons below it fit together; a tall slide scrolls */
-  height: clamp(460px, calc(100vh - 280px), 720px);
-  height: clamp(460px, calc(100svh - 280px), 720px);
+  /* nearly the whole window, leaving room for the bar under it; the slide fits inside */
+  --stage-h: clamp(480px, calc(100vh - var(--player-chrome, 215px)), 860px);
+  height: var(--stage-h);
+  height: clamp(480px, calc(100svh - var(--player-chrome, 215px)), 860px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
 .player[data-ready] .slide {
   grid-area: 1 / 1;
+  min-height: 0;
   border: 0;
-  overflow-y: auto;
-  align-content: center;
+  overflow-y: auto; /* last resort: a very small window */
+  overscroll-behavior: contain;
+  align-content: stretch;
   opacity: 0;
   visibility: hidden;
   transform: translateX(24px);
@@ -1434,6 +1701,68 @@ html:not(.js) .cmp-label {
     background-size: 100% 100%;
   }
 }
+
+/* content slides: the words on the left, the pictures on the right */
+@media (min-width: 860px) {
+  /* Copy, quotes and the Unsure box stack in the left column; the pictures get the whole
+     height of the right one. */
+  .slide:not(.slide-title):not(.slide-recap) .slide-inner {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    column-gap: clamp(18px, 2.6vw, 34px);
+    align-content: stretch;
+  }
+  .slide-inner > .slide-meta {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .slide-inner > .slide-copy {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .slide-inner > .proof {
+    grid-column: 1;
+    grid-row: 3;
+    align-self: start;
+  }
+  .slide-inner > .unsure {
+    grid-column: 1;
+    grid-row: 4;
+    align-self: start;
+  }
+  .slide-inner > .slide-viz,
+  .slide-inner > .slide-quotes {
+    grid-column: 2;
+    grid-row: 2 / 5;
+  }
+  .slide-quote:not(.has-viz) .slide-inner {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.3fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+  }
+  .slide-quote:not(.has-viz) .slide-inner > .slide-meta {
+    grid-column: 1 / -1;
+  }
+  .slide-quote:not(.has-viz) .slide-inner > .slide-copy,
+  .slide-quote:not(.has-viz) .slide-inner > .proof,
+  .slide-quote:not(.has-viz) .slide-inner > .unsure {
+    grid-column: 1;
+  }
+  .slide:not(.has-viz):not(.slide-quote) .slide-inner > * {
+    grid-column: 1 / -1;
+  }
+  .slide:not(.has-viz):not(.slide-quote) .slide-inner > .slide-copy {
+    max-width: 780px;
+  }
+}
+@media (max-width: 859px) {
+  .slide-inner {
+    grid-template-rows: auto auto minmax(190px, 1fr);
+  }
+  .slide:not(.has-viz) .slide-inner {
+    grid-template-rows: none;
+  }
+}
+
 .player-bar {
   display: grid;
   grid-template-columns: auto 1fr auto;
@@ -1480,14 +1809,9 @@ html:not(.js) .player-bar {
 
 @media (max-width: 720px) {
   .player[data-ready] .stage {
-    height: clamp(340px, calc(100vh - 390px), 640px);
-    height: clamp(340px, calc(100svh - 390px), 640px);
-  }
-  .cmp {
-    grid-template-columns: 1fr;
-  }
-  .cmp-label {
-    display: none;
+    --player-chrome: 215px;
+    height: clamp(420px, calc(100vh - var(--player-chrome)), 760px);
+    height: clamp(420px, calc(100svh - var(--player-chrome)), 760px);
   }
   .sections {
     display: none;
@@ -1502,6 +1826,19 @@ html:not(.js) .player-bar {
   .player-bar .btn {
     min-height: 46px;
   }
+  .slide-body {
+    line-height: 1.42;
+  }
+  .viz-tools .chip {
+    display: none;
+  }
+  .viz-foot {
+    flex-wrap: wrap;
+    min-height: 0;
+  }
+  .viz-box {
+    min-height: 150px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .player[data-ready] .slide.is-active .hl {
@@ -1510,4 +1847,11 @@ html:not(.js) .player-bar {
 }
 :root[data-motion="reduced"] .player[data-ready] .slide.is-active .hl {
   animation: none;
+}
+
+/* a short window: the title slide drops its how-to list so the start button stays in view */
+@media (max-height: 720px) {
+  .slide-title .tips {
+    display: none;
+  }
 }

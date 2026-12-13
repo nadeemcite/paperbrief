@@ -17,7 +17,7 @@
   var stage = player.querySelector("[data-stage]");
   var sections = Array.prototype.slice.call(player.querySelectorAll("[data-sec]"));
   var current = -1;
-  var timers = [];
+  var viz = window.PaperbriefViz || null;
 
   function reducedMotion() {
     return (
@@ -25,100 +25,57 @@
       (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
     );
   }
-  function clearTimers() {
-    timers.forEach(function (t) { clearInterval(t); });
-    timers = [];
+
+  // Fit each slide to the stage without scrolling. In order: show the "From the paper" box
+  // open; fold it shut; then tighten the type and spacing, once and twice; last, fold the Unsure
+  // box to its title line. A person who opens or closes a box afterwards is left alone until
+  // the window changes size.
+  function overflows(s) { return s.scrollHeight > s.clientHeight + 1; }
+  function fit(s) {
+    var proofs = Array.prototype.slice.call(s.querySelectorAll("[data-proof]"));
+    var unsure = Array.prototype.slice.call(s.querySelectorAll("[data-unsure]"));
+    s.classList.remove("is-tight", "is-tighter");
+    proofs.concat(unsure).forEach(function (d) { d.setAttribute("open", ""); });
+    if (!overflows(s)) return;
+    proofs.forEach(function (d) { d.removeAttribute("open"); });
+    if (!overflows(s)) return;
+    s.classList.add("is-tight");
+    if (!overflows(s)) return;
+    s.classList.add("is-tighter");
+    if (!overflows(s)) return;
+    unsure.forEach(function (d) { d.removeAttribute("open"); });
   }
-
-  // ---- demos: looping, playable, and paused when the person prefers less motion
-  function setupSteps(demo) {
-    var steps = Array.prototype.slice.call(demo.querySelectorAll("[data-step]"));
-    var toks = Array.prototype.slice.call(demo.querySelectorAll("[data-tok]"));
-    var at = -1;
-    function show(i) {
-      at = i;
-      steps.forEach(function (s, k) {
-        s.classList.toggle("is-on", k === i);
-        s.classList.toggle("is-done", k < i);
-      });
-      var lit = (i >= 0 && steps[i] ? steps[i].getAttribute("data-hl") || "" : "").split(" ");
-      toks.forEach(function (t) {
-        t.classList.toggle("is-hl", lit.indexOf(t.getAttribute("data-tok")) !== -1);
-      });
-    }
-    function tick() { show(at + 1 >= steps.length ? -1 : at + 1); } // loops back to the start
-    return { show: show, tick: tick, every: 1900, reset: function () { show(-1); }, steps: steps };
+  function fitAll() { slides.forEach(fit); }
+  var fitTimer = 0;
+  function refit() {
+    if (fitTimer) return;
+    fitTimer = window.requestAnimationFrame(function () {
+      fitTimer = 0;
+      fitAll();
+      if (viz) viz.refresh();
+    });
   }
+  window.addEventListener("resize", refit);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
 
-  function setupCompare(demo) {
-    var cmp = demo.querySelector("[data-cmp]");
-    var range = demo.querySelector("[data-cmp-range]");
-    function set(v) {
-      cmp.style.setProperty("--split", v + "%");
-      range.value = v;
+  // Every slide change starts at the top: the slide itself, and the page if the player's top
+  // edge has been scrolled away.
+  function toTop(s) {
+    s.scrollTop = 0;
+    if (stage) stage.scrollTop = 0;
+    // If the player is not wholly in view, bring its top edge to the top of the window.
+    var r = player.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight + 1) {
+      var top = window.pageYOffset + r.top - 8;
+      window.scrollTo({ top: top < 120 ? 0 : top, left: 0, behavior: "auto" });
     }
-    var v = 50, dir = 1;
-    range.addEventListener("input", function () {
-      demo.setAttribute("data-touched", "");
-      cmp.style.setProperty("--split", range.value + "%");
-    });
-    set(50);
-    return {
-      every: 60,
-      tick: function () {
-        if (demo.hasAttribute("data-touched")) return;
-        v += dir * 1;
-        if (v >= 80) dir = -1;
-        if (v <= 20) dir = 1;
-        set(v);
-      },
-      reset: function () { v = 50; dir = 1; demo.removeAttribute("data-touched"); set(50); },
-    };
-  }
-
-  var demos = [];
-  slides.forEach(function (slide, index) {
-    var demo = slide.querySelector("[data-demo]");
-    if (!demo) return;
-    var kind = demo.getAttribute("data-demo-kind");
-    var api = kind === "compare" ? setupCompare(demo) : setupSteps(demo);
-    var toggle = demo.querySelector("[data-demo-toggle]");
-    var replay = demo.querySelector("[data-demo-restart]");
-    var entry = { index: index, api: api, demo: demo, playing: !reducedMotion(), toggle: toggle };
-    function paint() {
-      if (!toggle) return;
-      toggle.setAttribute("aria-pressed", entry.playing ? "true" : "false");
-      toggle.textContent = entry.playing ? "⏸ Pause" : "▶ Play";
-      toggle.setAttribute("aria-label", entry.playing ? "Pause the animation" : "Play the animation");
-    }
-    entry.paint = paint;
-    if (toggle) toggle.addEventListener("click", function () {
-      entry.playing = !entry.playing;
-      paint();
-      run(entry);
-    });
-    if (replay) replay.addEventListener("click", function () {
-      api.reset();
-      entry.playing = true;
-      paint();
-      run(entry);
-    });
-    paint();
-    demos.push(entry);
-    // Without motion the steps are all shown at once, as a plain list.
-    if (reducedMotion() && api.steps) api.show(api.steps.length - 1);
-  });
-
-  function run(entry) {
-    clearTimers();
-    if (!entry || !entry.playing) return;
-    timers.push(setInterval(function () { if (!document.hidden) entry.api.tick(); }, entry.api.every));
   }
 
   // ---- moving between slides
   function go(i, announce) {
     i = Math.max(0, Math.min(total - 1, i));
     if (i === current) return;
+    var moved = current !== -1;
     player.setAttribute("data-dir", i > current ? "fwd" : "back");
     var s = slides[i];
     slides.forEach(function (el, k) {
@@ -150,14 +107,12 @@
       live.textContent = label + ": " + (h ? h.textContent : "");
     }
     if (window.history && history.replaceState) history.replaceState(null, "", "#s" + (i + 1));
-    // Demos start when their slide shows and stop when it does not.
-    clearTimers();
-    demos.forEach(function (d) { if (d.index !== i && d.api.reset) d.api.reset(); });
-    var here = demos.filter(function (d) { return d.index === i; })[0];
-    if (here) {
-      if (here.api.reset) here.api.reset();
-      run(here);
+    // Illustrations play only while their slide is showing.
+    if (viz) {
+      slides.forEach(function (el, k) { if (k !== i) viz.hide(el); });
+      viz.show(s);
     }
+    if (moved) toTop(s);
   }
 
   function next() { go(current + 1); }
@@ -169,6 +124,12 @@
   slides.forEach(function (el) { el.removeAttribute("id"); });
   player.setAttribute("data-instant", "");
   player.setAttribute("data-ready", "");
+  // A player page is one screen: the site header scrolls away instead of covering the slide.
+  document.documentElement.classList.add("has-player");
+  fitAll();
+  // Illustrations are drawn by viz.js from the figures' data. They need the final layout
+  // (one slide at a time) to know how big to draw.
+  if (viz) viz.mountAll(player);
   var start = /^#s(\d+)$/.exec(window.location.hash);
   go(start ? parseInt(start[1], 10) - 1 : 0, false);
   if (start) window.scrollTo(0, 0); // a shared #sN link scrolled the stacked page before we ran
@@ -205,10 +166,10 @@
     e.preventDefault();
   });
 
-  // Swipe on touch screens. A drag on the compare slider is not a swipe.
+  // Swipe on touch screens. A drag on a slider or an illustration is not a swipe.
   var x0 = null, y0 = null;
   stage.addEventListener("touchstart", function (e) {
-    if (e.target.closest("[data-cmp-range], .cmp") || e.touches.length !== 1) { x0 = null; return; }
+    if (e.target.closest("input, .viz-box") || e.touches.length !== 1) { x0 = null; return; }
     x0 = e.touches[0].clientX;
     y0 = e.touches[0].clientY;
   }, { passive: true });

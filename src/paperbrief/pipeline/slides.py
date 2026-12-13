@@ -10,7 +10,13 @@ The model fills a small JSON schema, one call per story part, and this module ch
 * A claim whose quote cannot be verified is kept visible but labelled: it goes to the slide's
   "Unsure" box. A slide with no verified claim at all is marked ungrounded. Slides that only give
   general background are labelled "Background" and need no quote.
+* Illustrations are picked from a fixed library (see visuals.py) and filled with plain data. A
+  chart may only show numbers the paper's own text states. The concept map is made by the server
+  from the paper's memory graph, not by the model.
 * All text is plain text. The web page escapes it, so a paper's own wording cannot inject markup.
+
+Version 1 decks (kinds text, steps, compare, quote) are still readable: `present` turns steps into
+a flow illustration and compare into a scenario illustration when a deck is shown.
 """
 
 from __future__ import annotations
@@ -19,85 +25,118 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
+from paperbrief.pipeline import visuals as viz
 from paperbrief.pipeline.llm import LLM, LLMError, ModelOutputError, parse_json
-from paperbrief.pipeline.memory import Memory
+from paperbrief.pipeline.memory import Memory, name_key
 from paperbrief.pipeline.outline import ARC, ARC_TITLES
 from paperbrief.pipeline.quotes import verify_quote
 
-SCHEMA_VERSION = 1
-KINDS = ("text", "steps", "compare", "quote")
+SCHEMA_VERSION = 2
+KINDS = ("text", "quote")
+LEGACY_KINDS = ("steps", "compare")  # version 1 only
 MAX_PER_PART = 6
-MAX_STEPS = 6
-MAX_TOKENS = 14
 MAX_CLAIMS = 3
+MAX_BULLETS = 3
 PART_TEXT_CHARS = 9000
 EVIDENCE_PER_PART = 12
+MAP_NODES = 7
 
 # How many slides each part gets, and what they should do.
 PART_PLAN: dict[str, str] = {
     "problem": (
-        "2 or 3 slides. Say the problem in plain words with one everyday example. "
-        "Use kind text. Make the first slide the hook: why should a student care?"
+        '3 slides. Slide 1 is the hook: give it a "hook" question that makes a student curious, '
+        "then say the problem in plain words with an everyday picture (use a scene or a timeline). "
+        "Slide 2 shows who feels the problem and how. Slide 3 says what is at stake. "
+        "Every slide has an illustration."
     ),
     "background": (
-        "2 or 3 slides. Teach what a newcomer must know first. Most of this is general "
-        'background: set "background": true on slides that are not about this paper itself. '
-        "Include one everyday example (for example an analogy)."
+        "3 slides. Teach what a newcomer must know first, one idea per slide, each with an "
+        "illustration (anatomy, flow, scene or simulator). Most of this is general background: set "
+        '"background": true on slides that are not about this paper itself. Use one everyday '
+        "analogy as a scene."
     ),
     "before": (
-        "2 or 3 slides. How people did it before this paper, and what went wrong with that. "
-        "Include one slide of kind compare: before (the old way and its problem) against "
-        "what people wanted."
+        "3 slides. How people did it before this paper, and where that went wrong. One slide is a "
+        "scenario: the old way playing out step by step, with problem_at at the step where it "
+        "breaks, against what people wanted. Another shows the cost or the limit (a chart if the "
+        "paper states numbers, otherwise a simulator or timeline)."
     ),
     "story": (
-        "2 or 3 slides. How the idea came, what the researchers did, what they found and how "
-        "it solved the problem. Include one slide of kind quote with the paper's key sentence."
+        "3 or 4 slides. How the idea came, what the researchers did, what they found, how it "
+        "solved the problem. Use a timeline or scene for the idea, a chart for the paper's "
+        "results when the text states numbers, and one slide of kind quote with the key sentence."
     ),
     "technique": (
-        "4 to 6 slides. The full technique, step by step, easy to follow. Include at least one "
-        "slide of kind steps (3 to 6 steps) and, if it helps, a short example sentence as "
-        "tokens that the steps light up. Include one slide of kind compare (without vs with the "
-        "technique) and one slide of kind quote."
+        "4 or 5 slides. The full technique, step by step, easy to follow. Use a flow (3 to 6 "
+        "steps) for the whole method, an anatomy for the main part, a scenario of without against "
+        "with the technique, and a simulator if one setting matters. Add one slide of kind quote "
+        "and end with a takeaway slide."
     ),
 }
 
-SYSTEM = f"""You are an expert teacher who turns one part of a research paper into explainer \
-slides for a curious student. Easy level, warm and clear, never childish. Short sentences.
-One idea per slide. You will get the part of the story to write, the paper's own text with \
-[p.N] page markers, and numbered quotes [Q1], [Q2] that were already checked against the paper.
+SYSTEM = f"""You are an expert teacher who turns one part of a research paper into lively \
+explainer slides for a curious student. Easy level, warm and clear, never childish. Short \
+sentences. One idea per slide, and every slide must fit on one screen. You will get the part of \
+the story to write, the paper's own text with [p.N] page markers, and numbered quotes [Q1], [Q2] \
+that were already checked against the paper.
 
 Answer with one JSON object only, no other text, no markdown:
 {{"slides": [
-  {{"kind": "{"|".join(KINDS)}",
-    "heading": "short headline, at most 90 characters",
-    "body": "1 to 3 plain sentences",
-    "bullets": ["optional, up to 4 short points, kind text"],
-    "example": "optional everyday example or analogy, one or two sentences",
+  {{"kind": "text or quote",
+    "heading": "short headline, at most 70 characters",
+    "hook": "optional: one question that makes the student curious, at most 100 characters",
+    "body": "one or two short sentences, at most 40 words",
+    "bullets": ["optional, up to {MAX_BULLETS} points of at most 12 words"],
+    "example": "optional everyday example or analogy, one sentence",
     "background": false,
-    "steps": [{{"label": "2 to 4 words", "detail": "one sentence",
-               "highlight": [0, 1]}}],
-    "tokens": ["optional", "short", "example", "sentence", "words"],
-    "before": {{"label": "the old way", "points": ["..."]}},
-    "after": {{"label": "the new way", "points": ["..."]}},
-    "claims": [{{"text": "one statement this slide makes about the paper",
-                "quote_id": 3}},
+    "visuals": [ILLUSTRATION],
+    "claims": [{{"text": "one statement this slide makes about the paper", "quote_id": 3}},
                {{"text": "another statement",
                 "quote": "sentence copied word for word from the text", "page": 4}}],
     "unsure": ["anything you inferred or are not sure the paper says"]}}
 ]}}
+
+An ILLUSTRATION is one of these (pick the one that teaches the slide best; at most 2 per slide, \
+different types; do not use the same type on two slides in a row). Give about one slide in \
+three TWO illustrations that show the idea from different sides (for example a flow plus an \
+anatomy, or a chart plus a timeline), and give most slides a hook question. Each has an optional \
+"caption" (one sentence, at most 100 characters). Text inside is short and plain.
+- flow: {{"type": "flow", "loop": false, "nodes": [{{"label": "2-4 words", "detail": "one \
+sentence", "icon": "gear"}}]}}  (2 to 6 nodes; a dot travels along the arrows; loop true if the \
+last step feeds the first)
+- scenario: {{"type": "scenario", "metric": "what the bar measures, e.g. Memory needed", \
+"before": {{"label": "Old way", "steps": ["3 or 4 short steps"], "problem_at": 2, \
+"outcome": "what ended up happening", "level": 90}}, "after": {{"label": "New way", "steps": \
+["..."], "outcome": "...", "level": 15}}}}  (both sides play out together; level is 0 to 100 \
+and is a made-up scale for the metric; problem_at is the step number from 0 where the old way \
+breaks)
+- chart: {{"type": "chart", "shape": "bars" or "line", "title": "...", "unit": "%", \
+"highlight": 1, "items": [{{"label": "...", "value": 71.5}}]}}  (2 to 8 items; use ONLY numbers \
+that the paper's text states, copied exactly as written; if the text has no usable numbers, do \
+not use a chart)
+- anatomy: {{"type": "anatomy", "center": "the thing", "parts": [{{"label": "2-4 words", \
+"note": "one sentence"}}]}}  (2 to 6 labelled parts that draw in around one thing)
+- simulator: {{"type": "simulator", "knob": {{"label": "the setting the student can move", \
+"low": "few", "high": "many"}}, "meters": [{{"label": "what changes", "at_low": 20, \
+"at_high": 90}}], "readout": ["sentence when low", "sentence in the middle", "sentence when \
+high"]}}  (1 to 3 meters, values 0 to 100, made-up scale; a slider moves the meters)
+- timeline: {{"type": "timeline", "events": [{{"when": "1950s", "label": "short", "detail": \
+"one sentence"}}]}}  (3 to 6 events in order)
+- scene: {{"type": "scene", "actors": [{{"icon": "person", "label": "Student"}}], "beats": \
+[{{"text": "one sentence", "focus": [0], "arrow": [0, 1]}}]}}  (2 to 4 actors act out an \
+analogy; 2 to 5 beats; focus lists the actors to light up, arrow is [from, to] or null)
+Icons you may use: {", ".join(viz.ICONS)}.
+
 Rules:
-- "steps" is for kind steps only (3 to {MAX_STEPS} steps). "tokens" (at most {MAX_TOKENS}) are \
-optional words of one short example; each step's "highlight" lists the token numbers (from 0) \
-that the step is about. Leave tokens out if they do not help.
-- "before" and "after" are for kind compare only, 1 to 3 points each.
-- Kind quote shows one claim's quote on a card; give it a heading and a body that says why the \
-quote matters.
 - Every statement about what THIS paper says, did or found goes in "claims" with a quote. Prefer \
 "quote_id" from the numbered list. A copied "quote" must match the text exactly, character for \
 character, one full sentence, at most 500 characters. Never change or translate a quote.
+- Kind quote shows one claim's quote on a card; give it a heading and a body that says why the \
+quote matters.
+- Illustrations other than a chart are made-up teaching pictures. Do not present them as the \
+paper's own data. Never invent numbers, results, names or citations for the paper.
 - General knowledge that is not from this paper: set "background": true. It needs no quote.
-- Never invent numbers, results, names or citations. Put doubts in "unsure".
-- Write plain text only: no HTML, no markdown, no emoji."""
+- Put doubts in "unsure". Write plain text only: no HTML, no markdown, no emoji."""
 
 REPAIR = """Some quotes you gave were not found word for word in the text. For each item, copy the \
 exact sentence from the text that supports it. If there is none, answer null for that item.
@@ -179,32 +218,34 @@ def _as_int(value: Any) -> int | None:
     return None
 
 
-def _clean_steps(raw: Any, token_count: int) -> list[dict[str, Any]]:
-    steps: list[dict[str, Any]] = []
-    for item in raw if isinstance(raw, list) else []:
-        if not isinstance(item, dict):
-            continue
-        label, detail = _clean(item.get("label"), 60), _clean(item.get("detail"), 240)
-        if not label and not detail:
-            continue
-        marks = [_as_int(i) for i in item.get("highlight") or [] if _as_int(i) is not None]
-        steps.append(
-            {
-                "label": label or detail[:40],
-                "detail": detail,
-                "highlight": sorted({i for i in marks if i is not None and 0 <= i < token_count}),
+def _legacy_visuals(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """Version 1 steps and compare slides, as the illustrations that replaced them."""
+    out: list[dict[str, Any]] = []
+    steps = [s for s in raw.get("steps") or [] if isinstance(s, dict)]
+    if raw.get("kind") == "steps" and len(steps) >= 2:
+        nodes = [
+            {"label": s.get("label") or s.get("detail"), "detail": s.get("detail")} for s in steps
+        ]
+        v = viz.clean_visual({"type": "flow", "nodes": nodes})
+        out += [v] if v else []
+    before, after = raw.get("before"), raw.get("after")
+    if raw.get("kind") == "compare" and isinstance(before, dict) and isinstance(after, dict):
+
+        def side(x: dict[str, Any], bad: bool) -> dict[str, Any]:
+            points = [p for p in x.get("points") or [] if isinstance(p, str)]
+            return {
+                "label": x.get("label"),
+                "steps": points[:4] if len(points) >= 2 else [*points, "…"][:2] or ["…", "…"],
+                "outcome": points[-1] if points else "",
+                "level": 85 if bad else 20,
+                "problem_at": (len(points[:4]) - 1) if bad and points else None,
             }
+
+        v = viz.clean_visual(
+            {"type": "scenario", "before": side(before, True), "after": side(after, False)}
         )
-    return steps[:MAX_STEPS]
-
-
-def _clean_side(raw: Any) -> dict[str, Any] | None:
-    if not isinstance(raw, dict):
-        return None
-    points = _clean_list(raw.get("points"), 200, 3)
-    if not points:
-        return None
-    return {"label": _clean(raw.get("label"), 60), "points": points}
+        out += [v] if v else []
+    return out
 
 
 def clean_slide(raw: Any, part: str) -> dict[str, Any] | None:
@@ -213,21 +254,13 @@ def clean_slide(raw: Any, part: str) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
     heading = _clean(raw.get("heading"), 120)
-    body = _clean(raw.get("body"), 600)
-    bullets = _clean_list(raw.get("bullets"), 200, 4)
+    body = _clean(raw.get("body"), 500)
+    bullets = _clean_list(raw.get("bullets"), 160, MAX_BULLETS)
     kind = raw.get("kind") if raw.get("kind") in KINDS else "text"
-    tokens = _clean_list(raw.get("tokens"), 24, MAX_TOKENS) if kind == "steps" else []
-    steps = _clean_steps(raw.get("steps"), len(tokens)) if kind == "steps" else []
-    before, after = _clean_side(raw.get("before")), _clean_side(raw.get("after"))
-    if kind == "steps" and len(steps) < 2:
-        kind, tokens = "text", []
-        bullets = bullets or [s["label"] for s in steps]
-        steps = []
-    if kind == "compare" and not (before and after):
-        kind, before, after = "text", None, None
-    if kind != "compare":
-        before = after = None
-    if not heading or not (body or bullets or steps or before):
+    visuals = viz.clean_visuals(raw.get("visuals"), viz.MODEL_TYPES)
+    if not visuals and raw.get("kind") in LEGACY_KINDS:
+        visuals = viz.clean_visuals(_legacy_visuals(raw), viz.MODEL_TYPES)
+    if not heading or not (body or bullets or visuals):
         return None
     claims = []
     for c in raw.get("claims") or []:
@@ -246,14 +279,12 @@ def clean_slide(raw: Any, part: str) -> dict[str, Any] | None:
         "part": part,
         "kind": kind,
         "heading": heading,
+        "hook": _clean(raw.get("hook"), 140),
         "body": body,
-        "bullets": bullets if kind == "text" else [],
-        "example": _clean(raw.get("example"), 400),
+        "bullets": bullets,
+        "example": _clean(raw.get("example"), 300),
         "background": bool(raw.get("background")),
-        "steps": steps,
-        "tokens": tokens,
-        "before": before,
-        "after": after,
+        "visuals": visuals,
         "claims": claims[:MAX_CLAIMS],
         "unsure": _clean_list(raw.get("unsure"), 300, 3),
     }
@@ -364,8 +395,9 @@ def _unsure(slide: dict[str, Any], claim: str) -> None:
     slide["unsure"] = [*slide["unsure"], note][:4]
 
 
-def finish_slide(slide: dict[str, Any]) -> None:
-    """After the gate: a quote slide needs a verified quote, and every slide gets its status."""
+def finish_slide(slide: dict[str, Any], window: str = "") -> None:
+    """After the gate: a quote slide needs a verified quote, a chart needs numbers that the paper
+    states, and every slide gets its status."""
     if slide["kind"] == "quote" and not slide["quotes"]:
         slide["kind"] = "text"
         if not slide["body"] and slide["unsure"]:
@@ -378,9 +410,98 @@ def finish_slide(slide: dict[str, Any]) -> None:
         slide["status"] = "ungrounded"
         if not slide["unsure"]:
             slide["unsure"] = ["No quote from the paper backs this slide. Please check it."]
+    kept = []
+    for v in slide["visuals"]:
+        if v["type"] == "chart":
+            # numbers are the paper's claim: only on a backed slide, and only ones the text states
+            v = viz.keep_stated_numbers(v, window) if slide["status"] == "grounded" else None
+        if v:
+            kept.append(v)
+    slide["visuals"] = kept
 
 
 # ------------------------------------------------------------------------------- the deck
+
+
+def _map_slide(memory: Memory, part: str) -> list[dict[str, Any]]:
+    """A concept map slide made from the paper's memory graph, with the graph's verified quotes.
+    Returns an empty list when the graph is too small to draw."""
+    concepts = {name_key(c.name): c for c in memory.concepts}
+    edges = [
+        r
+        for r in memory.relations
+        if name_key(r.source) in concepts
+        and name_key(r.target) in concepts
+        and name_key(r.source) != name_key(r.target)
+    ]
+    degree: dict[str, int] = {}
+    for r in edges:
+        for key in (name_key(r.source), name_key(r.target)):
+            degree[key] = degree.get(key, 0) + 1
+    ranked = sorted(
+        concepts.values(),
+        key=lambda c: (-(degree.get(name_key(c.name), 0) > 0), -c.importance, c.name),
+    )[:MAP_NODES]
+    index = {name_key(c.name): i for i, c in enumerate(ranked)}
+    links = [
+        {
+            "from": index[name_key(r.source)],
+            "to": index[name_key(r.target)],
+            "label": r.relation.replace("_", " "),
+        }
+        for r in edges
+        if name_key(r.source) in index and name_key(r.target) in index
+    ]
+    visual = viz.clean_visual(
+        {
+            "type": "map",
+            "caption": "Each box is an idea the paper uses. Arrows show how the ideas connect.",
+            "nodes": [{"label": c.name} for c in ranked],
+            "links": links,
+        }
+    )
+    if visual is None:
+        return []
+    quotes = []
+    used = {(c["from"], c["to"]) for c in visual["links"]}
+    for r in edges:
+        if (index.get(name_key(r.source)), index.get(name_key(r.target))) in used and len(
+            quotes
+        ) < 2:
+            quotes.append(
+                {
+                    "claim": r.description or "",
+                    "text": r.quote.text,
+                    "page": r.quote.page_no,
+                    "translated": False,
+                }
+            )
+    top = ranked[0]
+    if not quotes:
+        quotes.append(
+            {
+                "claim": top.definition,
+                "text": top.quote.text,
+                "page": top.quote.page_no,
+                "translated": False,
+            }
+        )
+    return [
+        {
+            "part": part,
+            "kind": "text",
+            "heading": "The big ideas and how they connect",
+            "hook": "",
+            "body": f"{top.name} is at the heart of this paper. Here is how they fit.",
+            "bullets": [],
+            "example": "",
+            "background": False,
+            "visuals": [visual],
+            "unsure": [],
+            "quotes": quotes,
+            "status": "grounded",
+        }
+    ]
 
 
 def _ask_part(
@@ -449,12 +570,13 @@ def build_slides(
             "heading": outline.get("title") or "Untitled paper",
             "body": outline.get("one_line", ""),
             "level": outline.get("level", "medium"),
+            "visuals": [],
             "status": "title",
             "quotes": [],
             "unsure": [],
         }
     ]
-    for slides, window, _chosen in results:
+    for part, (slides, window, _chosen) in zip(ARC, results, strict=True):
         ground_slides(
             slides,
             evidence=by_id,
@@ -467,7 +589,9 @@ def build_slides(
             max_tokens=max_tokens,
         )
         for s in slides:
-            finish_slide(s)
+            finish_slide(s, window)
+        if part == "technique":
+            slides = [*_map_slide(memory, part), *slides]
         deck_slides.extend(slides)
     deck_slides.append(
         {
@@ -476,6 +600,7 @@ def build_slides(
             "heading": "The story in five lines",
             "body": "",
             "bullets": [f"{a['title']}: {a['headline']}" for a in outline["arc"]],
+            "visuals": [],
             "status": "recap",
             "quotes": [],
             "unsure": [],
@@ -503,6 +628,7 @@ def grounding_report(slides: list[dict[str, Any]], tally: GroundingTally | None 
         "background": sum(1 for s in content if s["status"] == "background"),
         "ungrounded": sum(1 for s in content if s["status"] == "ungrounded"),
         "quotes": sum(len(s["quotes"]) for s in slides),
+        "illustrations": sum(len(s.get("visuals", [])) for s in slides),
     }
     if tally is not None:
         report.update(
@@ -531,3 +657,23 @@ def arc_order_ok(deck: dict[str, Any]) -> bool:
 def quote_texts(deck: dict[str, Any]) -> list[tuple[int, str]]:
     """(page, text) of every quote in the deck, for re-checking against the paper."""
     return [(q["page"], q["text"]) for s in deck.get("slides", []) for q in s.get("quotes", [])]
+
+
+def present(deck: dict[str, Any]) -> dict[str, Any]:
+    """A deck ready to show: old (version 1) slides become illustrations, every illustration is
+    checked again, and each gets its plain-text version. The stored deck is not changed."""
+    slides = []
+    for raw in deck.get("slides", []):
+        s = dict(raw)
+        found = viz.clean_visuals(s.get("visuals"))
+        if not found and s.get("kind") in LEGACY_KINDS:
+            found = viz.clean_visuals(_legacy_visuals(s))
+        if s.get("kind") in LEGACY_KINDS:
+            s["kind"] = "text"
+        s["hook"] = _clean(s.get("hook"), 140)
+        s["visuals"] = [{**v, "summary": viz.summary(v)} for v in found]
+        s.setdefault("quotes", [])
+        s.setdefault("unsure", [])
+        s.setdefault("bullets", [])
+        slides.append(s)
+    return {**deck, "slides": slides}

@@ -97,13 +97,26 @@ def test_a_shuffled_or_incomplete_deck_is_not_accepted():
     assert not slides.arc_order_ok({"slides": [{"kind": "text", "part": "problem"}]})
 
 
-def test_the_deck_has_every_kind_of_slide_and_demos_are_labelled(client, oauth, settings, factory):
+def test_the_deck_has_every_kind_of_slide_and_illustrations_are_labelled(
+    client, oauth, settings, factory
+):
     pid = add_paper(client, oauth, settings, factory)
-    kinds = {s["kind"] for s in deck_of(factory, pid)["slides"]}
-    assert {"title", "text", "steps", "compare", "quote", "recap"} <= kinds
+    deck = deck_of(factory, pid)
+    assert deck["version"] == slides.SCHEMA_VERSION
+    kinds = {s["kind"] for s in deck["slides"]}
+    assert {"title", "text", "quote", "recap"} <= kinds
+    assert not kinds & {"steps", "compare"}  # the old kinds are only read, never made
+    types = {v["type"] for s in deck["slides"] for v in s.get("visuals", [])}
+    assert {"flow", "scenario", "anatomy", "simulator", "timeline"} <= types
+    assert all(len(s.get("visuals", [])) <= 2 for s in deck["slides"])
     page = client.get(f"/papers/{pid}/slides").text
-    assert page.count('data-demo-kind="steps"') >= 1 and page.count('data-demo-kind="compare"') >= 2
-    assert page.count("Illustration") >= page.count("data-demo ")
+    assert page.count("data-viz-box") == sum(len(s.get("visuals", [])) for s in deck["slides"])
+    # every picture says what it is: made up, or drawn from the paper's own numbers and ideas
+    labels = page.count("Illustration") + page.count("From the paper’s")
+    assert labels >= page.count("data-viz-box")
+    assert 'class="hook"' in page  # the curiosity questions are shown
+    # each picture also comes as plain text, for screen readers and for pages without scripts
+    assert page.count('class="viz-text"') == page.count("data-viz-box")
 
 
 def test_slides_use_the_slides_model_and_a_generous_token_budget(client, oauth, settings, factory):
@@ -207,6 +220,7 @@ def test_the_player_page_has_the_hooks_for_keyboard_and_touch_navigation(
         'id="s1"',
         f'id="s{total}"',
         "/static/js/slides.js",
+        "/static/js/viz.js",
     ):
         assert hook in page, hook
     assert page.count("data-sec=") == 5  # the five story parts, as a progress strip
@@ -222,6 +236,8 @@ def test_the_player_page_has_the_hooks_for_keyboard_and_touch_navigation(
         "hashchange",
         "aria-hidden",
         "prefers-reduced-motion",
+        "scrollTo",  # every slide change starts at the top
+        "scrollTop",
     ):
         assert needle in js, needle
     assert "innerHTML" not in js and "eval(" not in js and "document.write" not in js
@@ -247,8 +263,11 @@ def test_the_stylesheet_matches_the_styleguide_tokens():
         ".slide",
         ".qcard",
         ".unsure",
-        ".flow-step",
-        ".cmp",
+        ".viz-box",
+        ".slide-viz",
+        ".hook",
+        ".proof",
+        "env(safe-area-inset-left)",
         "--primary",
         "--t-slow",
         "@keyframes highlight-sweep",
@@ -259,20 +278,33 @@ def test_the_stylesheet_matches_the_styleguide_tokens():
 
 
 def malicious_deck() -> dict:
-    evil = '<script>alert(1)</script>"><img src=x onerror=alert(2)>'
+    evil = "<script>alert(1)</script>\"><img src=x onerror=alert(2)>'-alert(3)-'"
     base = {
         "background": False,
         "bullets": [],
         "example": "",
-        "steps": [],
-        "tokens": [],
-        "before": None,
-        "after": None,
+        "hook": "",
+        "visuals": [],
         "quotes": [],
         "unsure": [],
     }
+    flow = {
+        "type": "flow",
+        "caption": evil,
+        "nodes": [
+            {"label": evil, "detail": evil, "icon": evil},
+            {"label": "b", "detail": evil},
+        ],
+    }
+    scenario = {
+        "type": "scenario",
+        "caption": evil,
+        "before": {"label": evil, "steps": [evil, evil], "outcome": evil, "level": 10},
+        "after": {"label": evil, "steps": [evil, evil], "outcome": evil, "level": 90},
+        "metric": evil,
+    }
     deck = {
-        "version": 1,
+        "version": 2,
         "title": evil,
         "one_line": evil,
         "translated": True,
@@ -290,28 +322,27 @@ def malicious_deck() -> dict:
             {
                 **base,
                 "id": 2,
-                "kind": "steps",
+                "kind": "text",
                 "part": "technique",
                 "status": "grounded",
                 "heading": evil,
+                "hook": evil,
                 "body": evil,
-                "tokens": [evil, "b"],
                 "example": evil,
-                "steps": [{"label": evil, "detail": evil, "highlight": [0]}],
+                "visuals": [flow, scenario],
                 "quotes": [{"claim": evil, "text": evil, "page": 3, "translated": True}],
                 "unsure": [evil],
             },
             {
                 **base,
                 "id": 3,
-                "kind": "compare",
+                "kind": "quote",
                 "part": "before",
                 "status": "ungrounded",
                 "heading": "h",
                 "body": "b",
-                "before": {"label": evil, "points": [evil]},
-                "after": {"label": "x", "points": [evil]},
                 "bullets": [evil],
+                "quotes": [{"claim": evil, "text": evil, "page": 1, "translated": False}],
                 "unsure": [evil],
             },
             {
@@ -337,6 +368,10 @@ def test_everything_from_the_paper_is_escaped(client, oauth, settings, factory):
     page = client.get(f"/papers/{pid}/slides").text
     assert "<script>alert" not in page and "<img src=x" not in page
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+    # the picture data sits in a single-quoted attribute: it must not be able to close it
+    spec = re.search(r"data-spec='([^']*)'", page)
+    assert spec and "<" not in spec.group(1) and ">" not in spec.group(1)
+    assert page.count("data-spec='") == 2
     tags = Tags(page)
     assert "img" not in tags.names()  # the pretend image tag stayed text
     assert not {a for a in tags.attrs() if a.startswith("on")} and "style" not in tags.attrs()
