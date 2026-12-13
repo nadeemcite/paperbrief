@@ -24,10 +24,14 @@
       {% for st in j.steps %}<li class="step step-{{ st.state }}" data-step="{{ st.key }}">{{ st.label }}</li>{% endfor %}
     </ol>
     {% if j.error %}<p class="job-error" role="alert" data-role="error">{{ j.error }}</p>{% endif %}
-    {% if j.paper_id and (j.slides_ready or j.slides_failed) %}
+    {% if j.paper_id and j.kind == 'translate' and j.status == 'done' %}
+    <p class="m0 job-links"><a class="btn btn-sm" href="/papers/{{ j.paper_id }}">Open the paper in {{ j.language_name }}</a></p>
+    {% elif j.paper_id and (j.slides_ready or j.cards_ready or j.quiz_ready or j.lessons_failed) %}
     <p class="m0 job-links">
-      {% if j.slides_ready %}<a class="btn btn-sm" href="/papers/{{ j.paper_id }}/slides">Open the story slides</a>
-      {% else %}<a class="btn btn-sm btn-ghost" href="/papers/{{ j.paper_id }}">Your paper is ready. Ask for the slides again</a>{% endif %}
+      {% if j.slides_ready %}<a class="btn btn-sm" href="/papers/{{ j.paper_id }}/slides">Story slides</a>{% endif %}
+      {% if j.cards_ready %}<a class="btn btn-sm" href="/papers/{{ j.paper_id }}/cards">Flash cards</a>{% endif %}
+      {% if j.quiz_ready %}<a class="btn btn-sm" href="/papers/{{ j.paper_id }}/quiz">Quiz</a>{% endif %}
+      {% if j.lessons_failed %}<a class="btn btn-sm btn-ghost" href="/papers/{{ j.paper_id }}">Your paper is ready. Ask again for the {{ j.lessons_failed|map('replace', 'cards', 'flash cards')|join(' and ') }}</a>{% endif %}
     </p>
     {% endif %}
     {% if j.status == 'done' and (j.tokens or j.seconds) %}

@@ -1,0 +1,10 @@
+{# A quote from the paper. `q` has text, page, translated and, in a translated lesson, text_tr. #}
+<figure class="qcard {{ qclass|default('') }}">
+  {% if q.text_tr %}
+  <blockquote><span class="hl">“{{ q.text_tr }}”</span></blockquote>
+  <p class="qorig"><span class="qorig-h">English wording</span> <span lang="en">“{{ q.text }}”</span></p>
+  {% else %}
+  <blockquote><span class="hl">“{{ q.text }}”</span></blockquote>
+  {% endif %}
+  <figcaption>From the paper · page {{ q.page }}{% if q.translated %} · <span class="chip chip-warm">translated</span>{% endif %}</figcaption>
+</figure>

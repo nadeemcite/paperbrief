@@ -167,11 +167,20 @@ class FakeLLM:
     """Answers each pipeline stage with plausible data. Quotes are copied from the prompt text,
     so they pass the gate, unless `bad_quotes` is set (then they are altered)."""
 
-    def __init__(self, *, bad_quotes: bool = False, fail_stage: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        bad_quotes: bool = False,
+        fail_stage: str | None = None,
+        quiz_flaw: str | None = None,
+    ) -> None:
         self.usage = UsageMeter()
         self.calls: list[dict] = []
         self.bad_quotes = bad_quotes
         self.fail_stage = fail_stage
+        # "wrong_key": every third question is written with the wrong option marked correct.
+        self.quiz_flaw = quiz_flaw
+        self._q = 0
 
     def _quote(self, sentence: str) -> str:
         """The sentence as written, or (bad_quotes) with words the paper never used."""
@@ -241,7 +250,84 @@ class FakeLLM:
             return json.dumps({"concepts": concepts, "relations": relations})
         if stage == "slides":
             return self._slides(system, user)
+        if stage == "cards":
+            return self._cards(user)
+        if stage == "quiz":
+            return self._quiz(user)
+        if stage == "quiz_check":
+            return self._quiz_check(user)
+        if stage == "localize":
+            items = json.loads(user)
+            return json.dumps({"items": [{"i": x["i"], "t": "[ES] " + x["t"]} for x in items]})
         return "{}"
+
+    def _cards(self, user: str) -> str:
+        found = re.findall(r"^\[([a-z]\d+)\] type: (\w+); topic: (.*)$", user, re.M)
+        return json.dumps(
+            {
+                "cards": [
+                    {
+                        "id": cid,
+                        "front": f"What should you remember about {topic}?",
+                        "back": f"{topic} as the paper explains it, in plain words.",
+                        "why": f"It helps you follow the rest of the paper ({kind}).",
+                    }
+                    for cid, kind, topic in found
+                ]
+            }
+        )
+
+    def _quiz(self, user: str) -> str:
+        """Questions whose right option is a sentence of the part given (plus a number, so a
+        sentence can be asked about more than once). The wrong options are made up."""
+        count = int(re.search(r"Write (\d+) questions", user).group(1))  # type: ignore[union-attr]
+        text = user.split("The part of the paper:\n", 1)[-1]
+        sents = [x for x in _sentences(text) if len(x) <= 150] or [
+            "Gentle Tuning adjusts only a tiny set of parameters."
+        ]
+        out = []
+        for _ in range(count):
+            self._q += 1
+            n = self._q
+            sent = sents[n % len(sents)]
+            words = " ".join(f"term{n}x{j}" for j in range(6))
+            right = f"{sent} ({n})"
+            wrong = [f"The paper says the opposite about {words} number {n}{c}" for c in "abc"]
+            answer = n % 4
+            if self.quiz_flaw == "wrong_key" and n % 3 == 0:
+                key = (answer + 1) % 4  # marks a wrong option as the answer
+            else:
+                key = answer
+            options = wrong[:answer] + [right] + wrong[answer:]
+            out.append(
+                {
+                    "q": f"Which statement about {words} does this paper support?",
+                    "options": options,
+                    "answer": key,
+                    "explanation": f"The paper states: {sent[:100]}",
+                    "topic": "Main idea",
+                    "quote": sent,
+                    "page": 1,
+                }
+            )
+        return json.dumps({"questions": out})
+
+    def _quiz_check(self, user: str) -> str:
+        """Picks the option that starts with a sentence found in the source passage."""
+        checks = []
+        for block in user.split("\n\nQuestion ")[0:]:
+            head = re.match(r"(?:Question )?(\d+):", block)
+            if not head:
+                continue
+            passage = block.split("Source passage:", 1)[-1]
+            norm = lambda t: re.sub(r"\s+", " ", t).strip()  # noqa: E731
+            letter = "none"
+            for m in re.finditer(r"^  ([A-D])\. (.*)$", block, re.M):
+                option = re.sub(r"\s*\(\d+\)$", "", m.group(2))
+                if norm(option) and norm(option) in norm(passage):
+                    letter = m.group(1)
+            checks.append({"id": int(head.group(1)), "answer": letter})
+        return json.dumps({"checks": checks})
 
     def _slides(self, system: str, user: str) -> str:
         """Slides for the part named in the prompt. Claims copy sentences from the prompt text."""

@@ -1,5 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ paper.title }} · Paperbrief{% endblock %}
+{% macro retry_form(paper, label) -%}
+<form method="post" action="/papers/{{ paper.id }}/lessons/retry"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn btn-sm" type="submit">{{ label }}</button></form>
+{%- endmacro %}
 {% block content %}
 <p><a href="/library">← Library</a></p>
 <div class="page-head">
@@ -27,9 +30,43 @@
     {% endif %}
     {% endif %}
   </div>
-  <div class="card"><h3>🗂️ Flash cards</h3><p class="muted">Key ideas and terms.</p><span class="chip">Coming in the next update</span></div>
-  <div class="card"><h3>🧠 Quiz bank</h3><p class="muted">100 questions with explanations.</p><span class="chip">Coming in the next update</span></div>
+  <div class="card"><h3>🗂️ Flash cards</h3>
+    {% if cards.state == 'ready' %}
+    <p class="muted">Flip through the key ideas, each with why it matters and a quote from the paper.</p>
+    <a class="btn btn-primary" href="/papers/{{ paper.id }}/cards">Open the cards · {{ cards.count }} cards</a>
+    {% elif cards.state == 'making' or cards.state == 'waiting' %}
+    <p class="muted">The cards are being made. <a href="/me/status">Follow the progress</a>.</p><span class="chip chip-running">In progress</span>
+    {% else %}
+    <p class="muted">The cards are not ready yet.</p>
+    {% if paper.owner_user_id == user.id %}{{ retry_form(paper, 'Make the cards') }}{% endif %}
+    {% endif %}
+  </div>
+  <div class="card"><h3>🧠 Quiz bank</h3>
+    {% if quiz.state == 'ready' %}
+    <p class="muted">{{ quiz.count }} interview-style questions. Each round serves 10 in a new order, with an explanation for each.</p>
+    <a class="btn btn-primary" href="/papers/{{ paper.id }}/quiz">Take a quiz · {{ quiz.count }} questions</a>
+    {% elif quiz.state == 'making' or quiz.state == 'waiting' %}
+    <p class="muted">The questions are being made. <a href="/me/status">Follow the progress</a>.</p><span class="chip chip-running">In progress</span>
+    {% else %}
+    <p class="muted">The quiz is not ready yet.</p>
+    {% if paper.owner_user_id == user.id %}{{ retry_form(paper, 'Make the quiz') }}{% endif %}
+    {% endif %}
+  </div>
 </div>
+
+{% if translation.state != 'none' %}
+<div class="card mb1 xlate">
+  <h3>🌐 Your language</h3>
+  {% if translation.state == 'ready' %}
+  <p class="muted m0">The slides, cards and quiz are also available in <b>{{ language_name(translation.language) }}</b>. Use the language buttons on each page to switch. English is always there.</p>
+  {% elif translation.state == 'making' %}
+  <p class="muted m0">We are translating the lessons into <b>{{ language_name(translation.language) }}</b>. <a href="/me/status">Follow the progress</a>. English works meanwhile.</p>
+  {% else %}
+  <p class="muted">You read in <b>{{ language_name(translation.language) }}</b>{% if translation.state == 'failed' %}, but the last translation did not finish{% endif %}. The lessons are in English until they are translated. You can change your language on <a href="/account">your account</a>.</p>
+  <form method="post" action="/papers/{{ paper.id }}/translate"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn btn-sm" type="submit">Translate into {{ language_name(translation.language) }}</button></form>
+  {% endif %}
+</div>
+{% endif %}
 
 <div class="card prose mb1">
   {% if paper.abstract %}<h2>About</h2><p>{{ paper.abstract }}</p>{% endif %}

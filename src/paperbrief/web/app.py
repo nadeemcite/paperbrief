@@ -19,7 +19,9 @@ from starlette.middleware.sessions import SessionMiddleware
 from paperbrief import __version__
 from paperbrief.config import Settings, get_settings
 from paperbrief.db import make_engine, make_session_factory
+from paperbrief.pipeline.lang import language_name
 from paperbrief.web.deps import NeedLogin, redirect, render
+from paperbrief.web.lessons import router as lessons_router
 from paperbrief.web.routes import router
 from paperbrief.web.security import SecurityHeadersMiddleware, UploadSizeMiddleware
 
@@ -108,6 +110,7 @@ def create_app(
     app.state.oauth = oauth or build_oauth(settings)
     templates = Jinja2Templates(directory=str(PKG / "templates"))
     templates.env.globals["version"] = asset_version()
+    templates.env.globals["language_name"] = language_name
     app.state.templates = templates
 
     # Added last = outermost. Sessions must wrap everything that reads request.session.
@@ -127,6 +130,7 @@ def create_app(
     )
     app.mount("/static", StaticFiles(directory=str(PKG / "static")), name="static")
     app.include_router(router)
+    app.include_router(lessons_router)
 
     @app.exception_handler(NeedLogin)
     async def _need_login(request: Request, exc: NeedLogin):

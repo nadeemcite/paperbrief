@@ -24,6 +24,7 @@ from paperbrief.models import (
     PaperSection,
     QuoteSpan,
     RelationQuoteLink,
+    User,
 )
 from paperbrief.pipeline import chunk as chunking
 from paperbrief.pipeline import memory as memory_mod
@@ -138,6 +139,13 @@ def save_stage(
             state.slides,
             gate=state.slides.get("grounding"),
         )
+        _drop_translations(session, pid, "slides")
+    elif stage == "cards" and state.cards is not None:
+        _upsert_artifact(session, pid, "flashcards", state.cards, gate=state.cards.get("gate"))
+        _drop_translations(session, pid, "flashcards")
+    elif stage == "quiz" and state.quiz is not None:
+        _upsert_artifact(session, pid, "quiz", state.quiz, gate=state.quiz.get("gate"))
+        _drop_translations(session, pid, "quiz")
 
 
 def _chunk_spans(session: Session, pid: int) -> list[tuple[int, int, int, int]]:
@@ -150,15 +158,47 @@ def _chunk_spans(session: Session, pid: int) -> list[tuple[int, int, int, int]]:
 
 
 def _upsert_artifact(
-    session: Session, pid: int, kind: str, content: dict, gate: dict | None = None
+    session: Session,
+    pid: int,
+    kind: str,
+    content: dict,
+    gate: dict | None = None,
+    language: str = "en",
 ) -> None:
-    art = session.scalar(select(Artifact).where(Artifact.paper_id == pid, Artifact.kind == kind))
+    art = session.scalar(
+        select(Artifact).where(
+            Artifact.paper_id == pid, Artifact.kind == kind, Artifact.language == language
+        )
+    )
     if art is None:
-        art = Artifact(paper_id=pid, kind=kind, language="en")
+        art = Artifact(paper_id=pid, kind=kind, language=language)
         session.add(art)
     art.content = content
     if gate is not None:
         art.gate_result = gate
+
+
+def _drop_translations(session: Session, pid: int, kind: str) -> None:
+    """New English content makes every cached translation of it out of date."""
+    session.execute(
+        delete(Artifact).where(
+            Artifact.paper_id == pid, Artifact.kind == kind, Artifact.language != "en"
+        )
+    )
+
+
+def save_translation(
+    session: Session, pid: int, kind: str, language: str, content: dict, model: str
+) -> None:
+    """Cache a translated lesson (the English one stays as it is)."""
+    _upsert_artifact(session, pid, kind, content, language=language)
+    art = session.scalar(
+        select(Artifact).where(
+            Artifact.paper_id == pid, Artifact.kind == kind, Artifact.language == language
+        )
+    )
+    if art is not None:
+        art.models = {"translate": model}
 
 
 def _save_memory(session: Session, paper: Paper, state: PaperState) -> None:
@@ -336,29 +376,83 @@ def load_memory(session: Session, pid: int) -> memory_mod.Memory:
     return mem
 
 
-def slides_artifact(session: Session, paper_id: int) -> Artifact | None:
+LESSON_KINDS = ("slides", "flashcards", "quiz")
+LESSON_ITEMS = {"slides": "slides", "flashcards": "cards", "quiz": "questions"}
+
+
+def lesson_artifact(
+    session: Session, paper_id: int, kind: str, language: str = "en"
+) -> Artifact | None:
     return session.scalar(
         select(Artifact).where(
-            Artifact.paper_id == paper_id, Artifact.kind == "slides", Artifact.language == "en"
+            Artifact.paper_id == paper_id, Artifact.kind == kind, Artifact.language == language
         )
     )
 
 
-def slides_state(session: Session, paper: Paper) -> dict:
-    """What the paper page needs to know about its slides: ready, being made, or failed."""
-    art = slides_artifact(session, paper.id)
+def slides_artifact(session: Session, paper_id: int) -> Artifact | None:
+    return lesson_artifact(session, paper_id, "slides")
+
+
+def lesson_state(session: Session, paper: Paper, kind: str) -> dict:
+    """What the paper page needs to know about one lesson part: ready, being made, or failed."""
+    art = lesson_artifact(session, paper.id, kind)
     if art is not None and art.content:
-        grounding = (art.gate_result or {}).get("slides", 0)
-        return {"state": "ready", "count": len(art.content.get("slides", [])) or grounding}
+        items = art.content.get(LESSON_ITEMS[kind]) or []
+        return {"state": "ready", "count": len(items)}
     if paper.extract_status != "ready":
         return {"state": "waiting", "count": 0}
     last = session.scalar(
-        select(Job).where(Job.paper_id == paper.id).order_by(Job.id.desc()).limit(1)
+        select(Job)
+        .where(Job.paper_id == paper.id, Job.kind != "translate")
+        .order_by(Job.id.desc())
+        .limit(1)
     )
     if last is not None and last.status in ("queued", "running"):
         return {"state": "making", "count": 0}
     failed = last is not None and last.status == "failed"
     return {"state": "failed" if failed else "missing", "count": 0}
+
+
+def slides_state(session: Session, paper: Paper) -> dict:
+    return lesson_state(session, paper, "slides")
+
+
+def available_languages(session: Session, paper_id: int, kind: str) -> list[str]:
+    """English first, then every language this lesson part has been translated into."""
+    langs = list(
+        session.scalars(
+            select(Artifact.language).where(Artifact.paper_id == paper_id, Artifact.kind == kind)
+        )
+    )
+    return ["en", *sorted(x for x in set(langs) if x != "en")]
+
+
+def translation_state(session: Session, paper: Paper, user: User | None) -> dict:
+    """Where this person stands on reading the lessons in their own language."""
+    language = (user.target_language if user and user.target_language else None) or (
+        paper.source_language or "en"
+    )
+    base = {"language": language, "state": "none"}
+    if language == "en" or paper.extract_status != "ready":
+        return base
+    kinds = [k for k in LESSON_ITEMS if lesson_artifact(session, paper.id, k) is not None]
+    if not kinds:
+        return base
+    missing = [k for k in kinds if lesson_artifact(session, paper.id, k, language) is None]
+    if not missing:
+        return {**base, "state": "ready"}
+    last = session.scalar(
+        select(Job)
+        .where(Job.paper_id == paper.id, Job.kind == "translate", Job.language == language)
+        .order_by(Job.id.desc())
+        .limit(1)
+    )
+    if last is not None and last.status in ("queued", "running"):
+        return {**base, "state": "making"}
+    if last is not None and last.status == "failed":
+        return {**base, "state": "failed"}
+    return {**base, "state": "missing"}
 
 
 def paper_view(session: Session, paper: Paper) -> dict:

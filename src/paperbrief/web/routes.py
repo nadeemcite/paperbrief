@@ -17,8 +17,10 @@ from paperbrief.consent import BASES, STATEMENT, STATEMENT_VERSION, ConsentError
 from paperbrief.ingest import IngestError
 from paperbrief.models import Paper, User
 from paperbrief.pipeline import slides as slides_mod
+from paperbrief.pipeline.lang import LANGUAGE_NAMES
 from paperbrief.samples import seed_user_samples
 from paperbrief.status import admin_status, format_uptime, health, user_status
+from paperbrief.web import lessons
 from paperbrief.web.deps import (
     flash,
     get_db,
@@ -251,6 +253,9 @@ def paper_page(
         paper=paper,
         view=view,
         slides=store.slides_state(db, paper),
+        cards=store.lesson_state(db, paper, "flashcards"),
+        quiz=store.lesson_state(db, paper, "quiz"),
+        translation=store.translation_state(db, paper, user),
         collections=library.list_collections(db, user),
     )
 
@@ -259,6 +264,7 @@ def paper_page(
 def paper_slides(
     paper_id: int,
     request: Request,
+    lang: str | None = None,
     user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ):
@@ -267,6 +273,9 @@ def paper_slides(
         raise HTTPException(status_code=404)
     _item, paper = found
     art = store.slides_artifact(db, paper.id)
+    if art is not None and art.content:
+        shown, choices = lessons.choose_language(db, user, paper, "slides", lang)
+        art = store.lesson_artifact(db, paper.id, "slides", shown) or art
     if art is None or not art.content:
         return render(
             request,
@@ -276,7 +285,12 @@ def paper_slides(
             slides=store.slides_state(db, paper),
         )
     return render(
-        request, "slides.html", user=user, paper=paper, deck=slides_mod.present(art.content)
+        request,
+        "slides.html",
+        user=user,
+        paper=paper,
+        deck=slides_mod.present(art.content),
+        **lessons.lesson_context(user, paper, shown, choices),
     )
 
 
@@ -486,7 +500,13 @@ def account_page(
     request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)
 ):
     owned = db.scalar(select(func.count(Paper.id)).where(Paper.owner_user_id == user.id)) or 0
-    return render(request, "account.html", user=user, owned=owned)
+    return render(
+        request,
+        "account.html",
+        user=user,
+        owned=owned,
+        languages=[(c, n) for c, n in LANGUAGE_NAMES.items() if c != "en"],
+    )
 
 
 @router.post("/account/delete", dependencies=csrf)

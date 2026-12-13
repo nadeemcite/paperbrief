@@ -404,6 +404,8 @@ class Job(Base):
     # queued | running | done | failed
     status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
     stage: Mapped[str | None] = mapped_column(String(32))
+    # Only for translation jobs: the language to translate the lessons into.
+    language: Mapped[str | None] = mapped_column(String(16))
     error: Mapped[str | None] = mapped_column(String(500))  # plain words, no internals
     counts_toward_limit: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     # The allowance used for this job was given back (failed jobs do not count).

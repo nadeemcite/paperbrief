@@ -269,7 +269,7 @@ Resume: stages are saved. `--resume` in the CLI skips finished papers in a folde
 | G3 | Quiz grounded | Every kept MCQ cites a valid quote, has 4 options and one correct answer | hard |
 | G4 | Quiz size | 100 valid MCQs, or the real count shown | warning below 100 |
 | G5 | Duplicates | No near-duplicate MCQs or cards | warning |
-| G6 | Flash cards | 10 to 25 cards, each with a back | hard |
+| G6 | Flash cards | 20 to 40 cards, each with a back | hard |
 | G7 | Story arc | Slides cover the 5 arc parts in order | hard |
 | G8 | Difficulty | At least 60% of MCQs tagged medium or hard, checked by a judge model in evals | warning |
 | G9 | HTML safe | Model text escaped, no model-written scripts | hard |

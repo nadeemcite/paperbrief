@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ what|capitalize }} · {{ paper.title }} · Paperbrief{% endblock %}
+{% block content %}
+<p><a href="/papers/{{ paper.id }}">← {{ paper.title }}</a></p>
+<div class="card prose">
+  <h1>{{ what|capitalize }}</h1>
+  {% if state.state == 'making' %}
+  <p class="lead">The {{ what }} for this paper are being made.</p>
+  <p class="muted">It can take several minutes. Follow it on <a href="/me/status">My status</a>; reload this page when it is ready.</p>
+  {% elif state.state == 'waiting' %}
+  <p class="lead">This paper is still being read.</p>
+  <p class="muted">The {{ what }} start as soon as it is ready. Follow it on <a href="/me/status">My status</a>.</p>
+  {% else %}
+  <p class="lead">The {{ what }} are not ready yet.</p>
+  <p class="muted">Your paper is ready; only the {{ what }} did not finish.
+    {% if paper.owner_user_id == user.id %}You can ask for them again.{% else %}They are retried by the service automatically.{% endif %}</p>
+  {% if paper.owner_user_id == user.id %}
+  <form method="post" action="/papers/{{ paper.id }}/lessons/retry">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn btn-primary" type="submit">Make what is missing</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

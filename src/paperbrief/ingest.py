@@ -32,7 +32,11 @@ __all__ = [
     "IngestError",
     "STEP_LABELS",
     "job_view",
+    "effective_language",
+    "queue_lessons",
     "queue_slides",
+    "queue_translation",
+    "translate_view",
     "submit_link",
     "submit_upload",
 ]
@@ -46,7 +50,16 @@ STEP_LABELS: tuple[tuple[str, str], ...] = (
     ("outline", "Plan the story"),
     ("memory", "Build the concept map"),
     ("slides", "Make the story slides"),
+    ("cards", "Write the flash cards"),
+    ("quiz", "Write and check the quiz"),
 )
+TRANSLATE_LABELS: tuple[tuple[str, str], ...] = (
+    ("slides", "Translate the slides"),
+    ("flashcards", "Translate the flash cards"),
+    ("quiz", "Translate the quiz"),
+)
+# The pipeline stage that makes each stored lesson part.
+STAGE_KIND = {"slides": "slides", "cards": "flashcards", "quiz": "quiz"}
 
 
 class IngestError(ValueError):
@@ -266,34 +279,113 @@ def submit_link(
     return job
 
 
-# ------------------------------------------------------------------------- slides jobs
+# ------------------------------------------------------------------------ lesson jobs
 
 
-def queue_slides(session: Session, paper: Paper, *, force: bool = False) -> Job | None:
-    """Queue a slides-only job for a finished paper, or return None if none is needed.
-
-    Every earlier stage is marked done, so only the slides are made. Nothing is queued when the
-    paper is not ready, already has slides, or already has a job waiting or running. Without
-    `force`, a paper whose slides failed twice is left alone (a person can ask again).
-    """
+def missing_lessons(session: Session, paper: Paper) -> list[str]:
+    """The lesson stages (slides, cards, quiz) whose English content does not exist yet."""
     from paperbrief import store
     from paperbrief.pipeline import core
 
-    if paper.extract_status != "ready" or store.slides_artifact(session, paper.id) is not None:
+    out = []
+    for stage in core.LESSON_STAGES:
+        art = store.lesson_artifact(session, paper.id, STAGE_KIND[stage])
+        if art is None or not art.content:
+            out.append(stage)
+    return out
+
+
+def queue_lessons(session: Session, paper: Paper, *, force: bool = False) -> Job | None:
+    """Queue a job that makes the missing lesson parts of a finished paper, or return None.
+
+    Every other stage is marked done, so only what is missing is made, and a part that already
+    exists is never made again. Nothing is queued when the paper is not ready, nothing is
+    missing, or a job is already waiting or running. Without `force`, a paper whose lessons
+    failed twice is left alone (a person can ask again).
+    """
+    from paperbrief.pipeline import core
+
+    if paper.extract_status != "ready":
+        return None
+    missing = missing_lessons(session, paper)
+    if not missing:
         return None
     jobs = list(session.scalars(select(Job).where(Job.paper_id == paper.id)))
     if any(j.status in ("queued", "running") for j in jobs):
         return None
-    failed = sum(1 for j in jobs if j.status == "failed" and "memory" in (j.stages_done or []))
+    failed = sum(
+        1
+        for j in jobs
+        if j.status == "failed" and j.kind != "translate" and "memory" in (j.stages_done or [])
+    )
     if failed >= 2 and not force:
         return None
     job = Job(
         user_id=paper.owner_user_id,
         paper_id=paper.id,
-        kind="slides",
+        kind="lessons",
         status="queued",
         counts_toward_limit=False,
-        stages_done=[s for s in core.STAGES if s != "slides"],
+        stages_done=[s for s in core.STAGES if s not in missing],
+    )
+    session.add(job)
+    session.flush()
+    return job
+
+
+def queue_slides(session: Session, paper: Paper, *, force: bool = False) -> Job | None:
+    """Older name for `queue_lessons`."""
+    return queue_lessons(session, paper, force=force)
+
+
+def effective_language(user: User | None, paper: Paper) -> str:
+    """The language a person reads this paper's lessons in: their own choice, or else the
+    language the paper is written in. English when neither is known."""
+    return (user.target_language if user and user.target_language else None) or (
+        paper.source_language or "en"
+    )
+
+
+def queue_translation(
+    session: Session, paper: Paper, language: str, *, user_id: int | None
+) -> Job | None:
+    """Queue a job that translates this paper's English lessons into `language`.
+
+    Returns None for English, when there is nothing to translate yet, when everything is
+    already translated, or when a translation job for this language is already waiting.
+    """
+    from paperbrief import store
+
+    language = (language or "en").lower()
+    if language == "en" or paper.extract_status != "ready":
+        return None
+    todo = []
+    for kind, _label in TRANSLATE_LABELS:
+        en = store.lesson_artifact(session, paper.id, kind)
+        if en is None or not en.content:
+            continue
+        if store.lesson_artifact(session, paper.id, kind, language) is None:
+            todo.append(kind)
+    if not todo:
+        return None
+    waiting = session.scalar(
+        select(Job.id).where(
+            Job.paper_id == paper.id,
+            Job.kind == "translate",
+            Job.language == language,
+            Job.status.in_(("queued", "running")),
+        )
+    )
+    if waiting:
+        return None
+    job = Job(
+        user_id=user_id,
+        paper_id=paper.id,
+        kind="translate",
+        language=language,
+        status="queued",
+        counts_toward_limit=False,
+        stages_done=[k for k, _ in TRANSLATE_LABELS if k not in todo],
     )
     session.add(job)
     session.flush()
@@ -305,7 +397,10 @@ def queue_slides(session: Session, paper: Paper, *, force: bool = False) -> Job 
 
 def job_view(job: Job, paper: Paper | None, source_kind: str | None = None) -> dict[str, Any]:
     """Everything the progress UI needs about one job, with no internals."""
+    if job.kind == "translate":
+        return translate_view(job, paper)
     done = set(job.stages_done or [])
+    lessons = {"slides", "cards", "quiz"}
     sample_or_link = source_kind in ("arxiv", "doi") or (job.kind == "sample")
     steps = []
     translated = paper is not None and paper.source_language not in (None, "en")
@@ -321,6 +416,8 @@ def job_view(job: Job, paper: Paper | None, source_kind: str | None = None) -> d
         if key == "translate" and "language" in done and not translated:
             state = "skipped"
         if job.status == "failed" and state == "active":
+            state = "failed"
+        if job.status == "failed" and key in lessons and key not in done and "memory" in done:
             state = "failed"
         steps.append({"key": key, "label": label, "state": state})
     counted = [s for s in steps if s["state"] != "skipped"]
@@ -340,4 +437,54 @@ def job_view(job: Job, paper: Paper | None, source_kind: str | None = None) -> d
         "active": job.status in ("queued", "running"),
         "slides_ready": "slides" in done,
         "slides_failed": job.status == "failed" and "memory" in done and "slides" not in done,
+        "cards_ready": "cards" in done,
+        "quiz_ready": "quiz" in done,
+        "lessons_failed": [
+            k for k in ("slides", "cards", "quiz") if job.status == "failed" and k not in done
+        ]
+        if "memory" in done
+        else [],
+        "kind": job.kind,
+    }
+
+
+def translate_view(job: Job, paper: Paper | None) -> dict[str, Any]:
+    """Progress for a translation job: one step for each lesson part."""
+    from paperbrief.pipeline.lang import language_name
+
+    done = set(job.stages_done or [])
+    steps = []
+    for key, label in TRANSLATE_LABELS:
+        if key in done:
+            state = "done"
+        elif job.status == "running" and job.stage == key:
+            state = "active"
+        else:
+            state = "todo"
+        if job.status == "failed" and state != "done":
+            state = "failed"
+        steps.append({"key": key, "label": label, "state": state})
+    finished = sum(1 for s in steps if s["state"] == "done")
+    percent = 100 if job.status == "done" else int(100 * finished / max(1, len(steps)))
+    totals = job.usage or {}
+    name = language_name(job.language)
+    return {
+        "id": job.id,
+        "paper_id": job.paper_id,
+        "title": f"{paper.title if paper else 'Paper'} ({name})",
+        "status": job.status,
+        "steps": steps,
+        "percent": percent,
+        "error": job.error,
+        "tokens": int(totals.get("prompt_tokens", 0)) + int(totals.get("completion_tokens", 0)),
+        "seconds": totals.get("seconds"),
+        "active": job.status in ("queued", "running"),
+        "slides_ready": False,
+        "slides_failed": False,
+        "cards_ready": False,
+        "quiz_ready": False,
+        "lessons_failed": [],
+        "kind": "translate",
+        "language": job.language,
+        "language_name": name,
     }

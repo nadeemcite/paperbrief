@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Quiz result · {{ paper.title }} · Paperbrief{% endblock %}
+{% block content %}
+<div class="quiz">
+  <div class="deck-top"><a class="player-back" href="/papers/{{ paper.id }}">← {{ paper.title }}</a></div>
+  {% set pct = (result.score * 100 / result.total)|round|int if result.total else 0 %}
+  <div class="card score-card">
+    <p class="eyebrow">Your score · {{ lang_name }}</p>
+    <div class="score-ring" data-pct="{{ pct }}" role="img" aria-label="{{ result.score }} out of {{ result.total }} correct">
+      <span class="score-num">{{ result.score }}<small>/{{ result.total }}</small></span>
+    </div>
+    <p class="lead m0">
+      {% if pct == 100 %}Perfect. You know this paper well.
+      {% elif pct >= 70 %}Well done. A few details to revisit below.
+      {% elif pct >= 40 %}A good start. Read the explanations below, then try again.
+      {% else %}This paper is new to you, and that is fine. The explanations below will help.{% endif %}
+    </p>
+    <p class="small muted">Your answers and score are not saved.</p>
+    <div class="quiz-actions">
+      <form method="post" action="/papers/{{ paper.id }}/quiz/start">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="lang" value="{{ lang }}">
+        <button class="btn btn-primary" type="submit">Try 10 new questions</button>
+      </form>
+      <a class="btn" href="/papers/{{ paper.id }}/cards">Review the flash cards</a>
+    </div>
+  </div>
+
+  <ol class="review">
+    {% for r in result.results %}
+    <li class="rv {{ 'is-ok' if r.ok else 'is-bad' }}">
+      <p class="rv-top"><span class="rv-mark" aria-hidden="true">{{ '✓' if r.ok else '✗' }}</span>
+        <span class="rv-n">Question {{ r.n }}</span>
+        <span class="chip {{ 'chip-ok' if r.ok else 'chip-warm' }}">{% if r.ok %}Correct{% elif r.chosen is none %}Not answered{% else %}Not quite{% endif %}</span></p>
+      <h2 class="rv-q">{{ r.q }}</h2>
+      <ul class="rv-opts">
+        {% for o in r.options %}
+        <li class="{% if loop.index0 == r.correct %}is-correct{% elif loop.index0 == r.chosen %}is-wrong{% endif %}">
+          <span class="opt-letter" aria-hidden="true">{{ letters[loop.index0] }}</span>
+          <span class="opt-text">{{ o }}</span>
+          {% if loop.index0 == r.correct %}<span class="rv-tag">Correct answer</span>{% elif loop.index0 == r.chosen %}<span class="rv-tag">Your answer</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      <p class="rv-why">{{ r.explanation }}</p>
+      {% with q = r.quote, qclass = 'qcard-sm' %}{% include "_quote.html" %}{% endwith %}
+    </li>
+    {% endfor %}
+  </ol>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/js/quiz.js?v={{ version }}" defer></script>{% endblock %}

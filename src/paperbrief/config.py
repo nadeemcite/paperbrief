@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     model_slides: str = Field("glm-5.4", validation_alias="PAPERBRIEF_MODEL_SLIDES")
     model_flashcards: str = Field("glm-5.4", validation_alias="PAPERBRIEF_MODEL_FLASHCARDS")
     model_quiz: str = Field("glm-5.4", validation_alias="PAPERBRIEF_MODEL_QUIZ")
+    model_quiz_check: str = Field("inkling-2-small", validation_alias="PAPERBRIEF_MODEL_QUIZ_CHECK")
     model_translate: str = Field("gemma4:31b", validation_alias="PAPERBRIEF_MODEL_TRANSLATE")
 
     # Paper processing.

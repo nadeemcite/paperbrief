@@ -225,6 +225,11 @@ def process_samples(
         "--redo-slides",
         help="Drop the sample papers' story slides and make them again (after a slide redesign).",
     ),
+    translate: str = typer.Option(
+        "",
+        "--translate",
+        help="Also translate the samples' slides, flash cards and quiz into this language code.",
+    ),
 ) -> None:
     """Run the three sample papers through the real pipeline and print time and tokens."""
     from sqlalchemy import delete, select
@@ -245,10 +250,31 @@ def process_samples(
     w = Worker(settings, factory)
     w.recover()
     console.print(f"queued {w.enqueue_samples()} sample job(s)")
-    console.print(f"queued {w.enqueue_missing_slides()} slide job(s)")
+    console.print(f"queued {w.enqueue_missing_lessons()} lesson job(s)")
     started = time.monotonic()
     console.print(f"processed {w.run_until_empty()} job(s) in {time.monotonic() - started:.0f}s")
+    if translate:
+        from paperbrief import ingest
+
+        with session_scope(factory) as db:
+            queued = 0
+            for paper in db.scalars(select(Paper).where(Paper.owner_user_id.is_(None))):
+                queued += ingest.queue_translation(db, paper, translate, user_id=None) is not None
+        console.print(f"queued {queued} translation job(s) into {translate!r}")
+        started = time.monotonic()
+        console.print(
+            f"processed {w.run_until_empty()} job(s) in {time.monotonic() - started:.0f}s"
+        )
     with session_scope(factory) as db:
+        from paperbrief import store
+
+        for paper in db.scalars(select(Paper).where(Paper.owner_user_id.is_(None))):
+            parts = []
+            for kind in ("slides", "flashcards", "quiz"):
+                state = store.lesson_state(db, paper, kind)
+                langs = store.available_languages(db, paper.id, kind)
+                parts.append(f"{kind}: {state['state']} {state['count']} {'/'.join(langs)}")
+            console.print(f"paper {paper.id} {paper.title[:40]!r}: " + "; ".join(parts))
         for job, title in db.execute(
             select(Job, Paper.title)
             .join(Paper, Paper.id == Job.paper_id)

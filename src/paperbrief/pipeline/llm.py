@@ -22,6 +22,10 @@ class LLMError(RuntimeError):
     """A model call failed. `str(exc)` is plain words and safe to show."""
 
 
+class LLMTruncated(LLMError):
+    """The model hit `max_tokens` before it answered. A bigger budget can fix it."""
+
+
 class ModelOutputError(LLMError):
     """The model answered, but not with usable JSON of the expected shape."""
 
@@ -118,7 +122,7 @@ class OpenAIChat:
         text = (choice.message.content or "").strip()
         if not text:
             if choice.finish_reason == "length":
-                raise LLMError("The language model ran out of room before it finished.")
+                raise LLMTruncated("The language model ran out of room before it finished.")
             raise LLMError("The language model returned an empty answer.")
         return text
 

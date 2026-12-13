@@ -14,7 +14,12 @@
 
 {% macro quote_card(q, big) -%}
   <figure class="qcard{% if big %} qcard-big{% endif %}">
+    {% if q.text_tr %}
+    <blockquote><span class="hl">“{{ q.text_tr }}”</span></blockquote>
+    <p class="qorig"><span class="qorig-h">English wording</span> <span lang="en">“{{ q.text }}”</span></p>
+    {% else %}
     <blockquote><span class="hl">“{{ q.text }}”</span></blockquote>
+    {% endif %}
     <figcaption>
       From the paper · page {{ q.page }}{% if q.translated %} · <span class="chip chip-warm">translated</span>{% endif %}
       {% if q.claim %}<span class="qclaim">Backs up: {{ q.claim }}</span>{% endif %}
@@ -54,6 +59,7 @@
 <div class="player" data-player data-total="{{ total }}" role="region" aria-roledescription="carousel" aria-label="Story slides for {{ paper.title }}">
   <div class="player-top">
     <a class="player-back" href="/papers/{{ paper.id }}">← {{ paper.title }}</a>
+    {% include "_lang_switch.html" %}
     <ol class="sections" aria-label="Story parts">
       {% for key in arc %}<li class="sec" data-sec="{{ key }}"><a href="#s{{ slides|selectattr('part', 'equalto', key)|map(attribute='id')|first|default(1) }}" data-goto>{{ part_names[key] }}</a></li>{% endfor %}
     </ol>
@@ -64,7 +70,7 @@
     <section class="slide slide-{{ s.kind }}{% if s.visuals %} has-viz{% endif %}" id="s{{ s.id }}" data-slide data-index="{{ loop.index0 }}" data-kind="{{ s.kind }}" data-status="{{ s.status }}" data-part="{{ s.part or '' }}" aria-roledescription="slide" aria-label="Slide {{ loop.index }} of {{ total }}: {{ s.heading }}">
       <div class="slide-inner">
         {% if s.kind == 'title' %}
-          <p class="eyebrow">Story slides</p>
+          <p class="eyebrow">Story slides · {{ lang_name }}</p>
           <h1 class="slide-h">{{ s.heading }}</h1>
           {% if s.body %}<p class="lead">{{ s.body }}</p>{% endif %}
           <ul class="tips">

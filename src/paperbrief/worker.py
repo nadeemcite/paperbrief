@@ -22,8 +22,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from paperbrief import ingest, store, usage
 from paperbrief.config import Settings
 from paperbrief.db import session_scope
-from paperbrief.models import Job, Paper, PaperSource
-from paperbrief.pipeline import core, fetch
+from paperbrief.models import Job, Paper, PaperSource, User
+from paperbrief.pipeline import core, fetch, localize
 from paperbrief.pipeline.llm import LLM, LLMError, OpenAIChat, UsageMeter, merge_usage
 from paperbrief.pipeline.pdfx import PdfError
 from paperbrief.samples import SAMPLES
@@ -117,14 +117,18 @@ class Worker:
         return n
 
     def enqueue_missing_slides(self, *, force_paper: int | None = None) -> int:
-        """Queue a slides-only job for each finished paper that has no slides yet."""
+        """Older name for `enqueue_missing_lessons`."""
+        return self.enqueue_missing_lessons(force_paper=force_paper)
+
+    def enqueue_missing_lessons(self, *, force_paper: int | None = None) -> int:
+        """Queue a job for each finished paper that lacks slides, flash cards or a quiz."""
         n = 0
         with session_scope(self.factory) as db:
             papers = select(Paper).where(Paper.extract_status == "ready")
             if force_paper is not None:
                 papers = papers.where(Paper.id == force_paper)
             for paper in list(db.scalars(papers)):
-                if ingest.queue_slides(db, paper, force=force_paper is not None):
+                if ingest.queue_lessons(db, paper, force=force_paper is not None):
                     n += 1
         if n:
             self.wake.set()
@@ -164,9 +168,9 @@ class Worker:
     def run_forever(self, stop: threading.Event) -> None:
         self.recover()
         try:
-            self.enqueue_missing_slides()
+            self.enqueue_missing_lessons()
         except Exception:  # never stop the worker over a housekeeping step
-            log.error("could not queue missing slides")
+            log.error("could not queue missing lessons")
         while not stop.is_set():
             try:
                 if not self.run_once():
@@ -185,8 +189,15 @@ class Worker:
             paper = db.get(Paper, job.paper_id)
             assert paper is not None
             source = db.get(PaperSource, job.source_id) if job.source_id else None
+            if job.kind == "translate":
+                self._run_translate(db, job, paper)
+                return
             try:
                 self._run(db, job, paper, source)
+            except core.LessonStagesFailed as exc:
+                db.rollback()
+                job = db.get(Job, job_id)
+                self._lessons_failed(db, job, exc.failed)  # type: ignore[arg-type]
             except Exception as exc:
                 db.rollback()
                 job = db.get(Job, job_id)
@@ -195,34 +206,92 @@ class Worker:
                 message = self._message(exc)
                 if message == GENERIC_FAILURE:
                     log.error("job %s failed (%s)", job_id, type(exc).__name__)
-                if job is not None and self._slides_only_failure(db, job, paper, message):
-                    return
                 self._fail(db, job, message, paper=paper, source=source)  # type: ignore[arg-type]
 
     @staticmethod
-    def _slides_only_failure(db: Session, job: Job, paper: Paper | None, message: str) -> bool:
-        """The paper is fully read and only its slides failed: keep the paper, and try again.
+    def _lessons_failed(db: Session, job: Job, failed: dict[str, str]) -> None:
+        """The paper is fully read and only some lesson parts failed: keep the paper usable.
 
-        The job goes back in the queue and resumes at the slides stage (nothing earlier is
-        repeated). After MAX_ATTEMPTS the job is marked failed, the paper stays usable, and the
-        slides can be asked for again from the paper page. No allowance is returned, because the
-        paper itself was processed.
+        The parts that were made are already saved. The job goes back in the queue and, because
+        its finished stages are remembered, repeats only the parts that failed. After
+        MAX_ATTEMPTS the job is marked failed, the paper stays usable, and the missing parts can
+        be asked for again from the paper page. No allowance is returned, because the paper
+        itself was processed.
         """
-        if paper is None or "memory" not in (job.stages_done or []):
-            return False
-        if job.stage != "slides" and job.kind != "slides":
-            return False
-        paper.extract_status = "ready"
+        paper = db.get(Paper, job.paper_id) if job.paper_id else None
+        if paper is not None:
+            paper.extract_status = "ready"
         if job.attempts < MAX_ATTEMPTS:
             job.status = "queued"
             job.error = None
         else:
+            names = {"slides": "slides", "cards": "flash cards", "quiz": "quiz"}
+            what = " and ".join(names[k] for k in core.LESSON_STAGES if k in failed)
+            reason = next(iter(failed.values()))
             job.status = "failed"
             job.finished_at = _now()
-            job.error = (message + " Your paper is ready. You can ask for the slides again.")[:500]
+            job.error = (
+                f"The {what} could not be made. {reason} Your paper is ready. "
+                "You can ask for them again."
+            )[:500]
         job.stage = None
         db.commit()
-        return True
+
+    def _run_translate(self, db: Session, job: Job, paper: Paper) -> None:
+        """Translate the English lessons into `job.language`, one lesson part at a time."""
+        language = job.language or "en"
+        llm = self.llm_factory()
+        baseline = job.usage
+        failed: list[str] = []
+        done = set(job.stages_done or [])
+        try:
+            for kind in ("slides", "flashcards", "quiz"):
+                if kind in done:
+                    continue
+                en = store.lesson_artifact(db, paper.id, kind)
+                if en is None or not en.content:
+                    done.add(kind)  # nothing to translate
+                    continue
+                job.stage = kind
+                job.heartbeat_at = _now()
+                db.commit()
+                try:
+                    content = localize.translate_content(
+                        en.content,
+                        language,
+                        llm,
+                        self.settings.model_translate,
+                        workers=self.settings.llm_concurrency,
+                        max_tokens=self.settings.max_tokens,
+                    )
+                    store.save_translation(
+                        db, paper.id, kind, language, content, self.settings.model_translate
+                    )
+                except Exception as exc:
+                    db.rollback()
+                    job = db.get(Job, job.id)  # type: ignore[assignment]
+                    failed.append(kind)
+                    log.error("translate %s failed (%s)", kind, type(exc).__name__)
+                    continue
+                done.add(kind)
+                job.stages_done = sorted(done)
+                job.usage = merge_usage(baseline, llm.usage.to_dict())
+                db.commit()
+        finally:
+            job.usage = merge_usage(baseline, llm.usage.to_dict())
+        job.stage = None
+        job.stages_done = sorted(done)
+        if not failed:
+            job.status = "done"
+            job.finished_at = _now()
+            job.error = None
+        elif job.attempts < MAX_ATTEMPTS:
+            job.status = "queued"
+        else:
+            job.status = "failed"
+            job.finished_at = _now()
+            job.error = "The translation did not finish. You can ask for it again."
+        db.commit()
 
     @staticmethod
     def _message(exc: Exception) -> str:
@@ -235,7 +304,7 @@ class Worker:
         path = ingest.pdf_path(self.settings, paper.id)
         is_sample = paper.is_sample
         started = datetime.now(UTC)
-        if "memory" not in done:  # a slides-only job leaves a finished paper readable
+        if "memory" not in done:  # a lessons-only job leaves a finished paper readable
             paper.extract_status = "processing"
         db.commit()
 
@@ -277,7 +346,13 @@ class Worker:
             raise PdfError(
                 "file_missing", "The uploaded file is no longer available. Please add it again."
             )
-        core.run_pipeline(state, ctx, done - {"fetch"})
+        try:
+            core.run_pipeline(state, ctx, done - {"fetch"})
+        except core.LessonStagesFailed:
+            job.usage = merge_usage(baseline, meter_llm.usage.to_dict())
+            self._finish_paper(paper, state, is_sample)  # the paper itself is read and usable
+            db.commit()
+            raise
 
         wall = (datetime.now(UTC) - started).total_seconds()
         usage_now = merge_usage(baseline, meter_llm.usage.to_dict())
@@ -295,6 +370,18 @@ class Worker:
             source.status = "done"
             source.updated_at = _now()
         db.commit()
+        self._queue_own_translation(db, paper)
+
+    def _queue_own_translation(self, db: Session, paper: Paper) -> None:
+        """A person's own paper is translated into their language (or the paper's own language)
+        as soon as the lessons are done. Sample papers are translated when someone asks."""
+        owner = db.get(User, paper.owner_user_id) if paper.owner_user_id else None
+        if owner is None:
+            return
+        language = ingest.effective_language(owner, paper)
+        if ingest.queue_translation(db, paper, language, user_id=owner.id):
+            db.commit()
+            self.wake.set()
 
     @staticmethod
     def _needs_fetch(job: Job, source: PaperSource | None) -> bool:

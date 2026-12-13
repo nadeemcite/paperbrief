@@ -1,0 +1,5 @@
+{% if lang_choices|length > 1 %}
+<nav class="langs" aria-label="Language">
+  {% for c in lang_choices %}<a class="lang{% if c.code == lang %} is-on{% endif %}" href="?lang={{ c.code }}" hreflang="{{ c.code }}" lang="{{ c.code }}"{% if c.code == lang %} aria-current="true"{% endif %}>{{ c.name }}</a>{% endfor %}
+</nav>
+{% endif %}

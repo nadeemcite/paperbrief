@@ -129,7 +129,8 @@ def test_slides_use_the_slides_model_and_a_generous_token_budget(client, oauth, 
 
 
 def test_dry_run_never_makes_slides():
-    assert "slides" not in core.DRY_STAGES and core.STAGES[-1] == "slides"
+    assert "slides" not in core.DRY_STAGES
+    assert core.STAGES[-3:] == core.LESSON_STAGES and core.LESSON_STAGES[0] == "slides"
 
 
 # ---------------------------------------------------------------------------- grounding
@@ -393,13 +394,12 @@ def test_slides_not_made_yet_gives_a_friendly_page(client, oauth, settings, fact
     assert "data-player" not in r.text  # no player until there are slides
 
 
-def test_the_paper_page_links_to_the_slides_and_keeps_phase_four_as_coming(
-    client, oauth, settings, factory
-):
+def test_the_paper_page_links_to_the_slides_cards_and_quiz(client, oauth, settings, factory):
     pid = add_paper(client, oauth, settings, factory)
     page = client.get(f"/papers/{pid}").text
     assert f'href="/papers/{pid}/slides"' in page and "Play the slides" in page
-    assert page.count("Coming in the next update") == 2  # flash cards and quiz only
+    assert "Coming in the next update" not in page
+    assert f'href="/papers/{pid}/cards"' in page and f'href="/papers/{pid}/quiz"' in page
 
 
 # ---------------------------------------------------------------------------- privacy
@@ -432,7 +432,7 @@ def test_my_status_shows_the_slides_step_for_my_papers_only(client, oauth, app, 
 
 
 def test_the_step_list_ends_with_the_slides_step():
-    assert ingest.STEP_LABELS[-1] == ("slides", "Make the story slides")
+    assert ("slides", "Make the story slides") in ingest.STEP_LABELS
     assert [k for k, _ in ingest.STEP_LABELS if k != "fetch"] == [s for s in core.STAGES]
 
 
@@ -450,10 +450,18 @@ def test_a_slides_failure_retries_only_the_slides_and_keeps_the_paper(
         assert paper.extract_status == "ready"  # the paper is never lost for a slides failure
         assert job.status == "failed" and job.attempts == MAX_ATTEMPTS
         assert "memory" in job.stages_done and "slides" not in job.stages_done
-        assert "ask for the slides again" in job.error and "allowance was returned" not in job.error
+        assert "ask for them again" in job.error and "allowance was returned" not in job.error
         assert store.slides_artifact(s, pid) is None
     # nothing before the slides was repeated while retrying
-    assert {c["stage"] for c in llm.calls} - {"slides", "outline", "memory", "translate"} == set()
+    assert {c["stage"] for c in llm.calls} - {
+        "slides",
+        "outline",
+        "memory",
+        "translate",
+        "cards",
+        "quiz",
+        "quiz_check",
+    } == set()
     assert sum(1 for c in llm.calls if c["stage"] == "outline") == 1
     assert sum(1 for c in llm.calls if c["stage"] == "memory") >= 1
     assert client.get(f"/papers/{pid}").status_code == 200
@@ -473,7 +481,7 @@ def test_asking_again_makes_the_slides_without_repeating_earlier_stages(
     assert slides.arc_order_ok(deck_of(factory, pid))
     with factory() as s:
         newest = s.scalars(select(Job).order_by(Job.id.desc())).first()
-        assert newest.kind == "slides" and newest.status == "done"
+        assert newest.kind == "lessons" and newest.status == "done"
         assert newest.counts_toward_limit is False  # asking again costs no allowance
     assert "Play the slides" in client.get(f"/papers/{pid}").text
 
@@ -525,7 +533,7 @@ def test_sample_slides_are_made_for_papers_without_an_owner(settings, factory, d
     w = Worker(settings, factory, llm_factory=lambda: FakeLLM())
     assert w.enqueue_missing_slides() == 1
     job = db.scalars(select(Job)).first()
-    assert job.user_id is None and job.kind == "slides" and job.counts_toward_limit is False
+    assert job.user_id is None and job.kind == "lessons" and job.counts_toward_limit is False
     assert db.scalars(select(Artifact)).first() is None
 
 

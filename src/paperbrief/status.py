@@ -46,8 +46,16 @@ PHASES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "Verbatim quote gate and CLI make",
         ),
     ),
-    ("Phase 3: Lessons", ("Slides", "Flash cards", "Quiz bank")),
-    ("Phase 4: Polish and release", ("Evals", "CI", "Report")),
+    ("Phase 3: Explainer slides", ("Story slides", "Animated illustrations", "Slide redesign")),
+    (
+        "Phase 4: Flash cards, quiz bank and translation",
+        (
+            "Flash cards with flip, keyboard and swipe",
+            "Quiz bank of 100 questions, 10 served per attempt",
+            "Translation of slides, cards and quiz",
+        ),
+    ),
+    ("Phase 5: Polish and release", ("Evals", "CI", "Report")),
 )
 
 JOB_STATES = ("queued", "running", "done", "failed")

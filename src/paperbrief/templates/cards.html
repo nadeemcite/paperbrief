@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% set part_names = {'problem': 'The problem', 'background': 'Why it matters', 'before': 'Before this paper', 'story': "The paper's story", 'technique': 'The technique'} %}
+{% set cards = deck.cards %}
+{% set total = cards|length %}
+{% block title %}Flash cards · {{ paper.title }} · Paperbrief{% endblock %}
+{% block content %}
+<div class="deck" data-deck data-total="{{ total }}" role="region" aria-roledescription="carousel" aria-label="Flash cards for {{ paper.title }}">
+  <div class="deck-top">
+    <a class="player-back" href="/papers/{{ paper.id }}">← {{ paper.title }}</a>
+    {% include "_lang_switch.html" %}
+  </div>
+  <div class="deck-head">
+    <h1>Flash cards <span class="muted deck-lang">· {{ lang_name }}</span></h1>
+    <p class="muted m0">{{ total }} cards. Flip a card to see the answer, why it matters and the quote that backs it up.</p>
+  </div>
+  {% if missing_translation %}
+  <form class="notice deck-notice" method="post" action="/papers/{{ paper.id }}/translate">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <span>These cards are not translated into {{ missing_translation|upper }} yet.</span>
+    <button class="btn btn-sm" type="submit">Translate the lessons</button>
+  </form>
+  {% endif %}
+
+  <div class="deck-stage" data-stage tabindex="-1">
+    {% for c in cards %}
+    <article class="fc" data-card data-index="{{ loop.index0 }}" data-part="{{ c.part or '' }}" aria-label="Card {{ loop.index }} of {{ total }}: {{ c.concept }}">
+      <div class="fc-inner" data-inner>
+        <section class="fc-face fc-front" data-face="front" aria-label="Front">
+          <p class="fc-eyebrow">
+            <span class="chip">{{ {'story': 'Story', 'concept': 'Idea', 'relation': 'Link'}[c.kind] or c.kind }}</span>
+            {% if c.part in part_names %}<span class="chip chip-soft">{{ part_names[c.part] }}</span>{% endif %}
+          </p>
+          <h2 class="fc-concept">{{ c.concept }}</h2>
+          <p class="fc-q">{{ c.front }}</p>
+          <p class="fc-hint" aria-hidden="true"><span class="fc-hint-ico">↻</span> Tap or press Space to flip</p>
+        </section>
+        <section class="fc-face fc-back" data-face="back" aria-label="Back">
+          <p class="fc-eyebrow"><span class="chip chip-ok">Answer</span><span class="fc-concept-s">{{ c.concept }}</span></p>
+          <p class="fc-a">{{ c.back }}</p>
+          <p class="fc-why"><b>Why it matters.</b> {{ c.why }}</p>
+          {% with q = c.quote, qclass = 'qcard-sm' %}{% include "_quote.html" %}{% endwith %}
+        </section>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+
+  <div class="deck-bar" data-bar hidden>
+    <div class="deck-progress" role="progressbar" aria-label="Progress through the cards" aria-valuemin="1" aria-valuemax="{{ total }}" aria-valuenow="1" data-progressbar><span data-progress></span></div>
+    <div class="deck-controls">
+      <button class="btn" type="button" data-prev aria-label="Previous card">← Back</button>
+      <button class="btn btn-primary" type="button" data-flip aria-label="Flip the card">Flip</button>
+      <button class="btn" type="button" data-next aria-label="Next card">Next →</button>
+    </div>
+    <div class="deck-meta">
+      <span data-count aria-hidden="true">1 / {{ total }}</span>
+      <button class="btn btn-sm btn-ghost" type="button" data-shuffle aria-pressed="false">Shuffle</button>
+    </div>
+  </div>
+  <p class="small muted deck-keys" data-keys hidden>Keys: ← → to move, Space or ↑ ↓ to flip. On a phone, swipe sideways to move and tap to flip.</p>
+  <p class="sr-only" role="status" aria-live="polite" data-live></p>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/js/cards.js?v={{ version }}" defer></script>{% endblock %}
